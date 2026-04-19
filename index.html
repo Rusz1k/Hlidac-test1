@@ -1,0 +1,1574 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#0a0f1a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BusGuard">
+<title>BusGuard v2.0</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Rajdhani:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#080d16; --surf:#0e1624; --card:#141f30; --card2:#1a2840;
+  --border:#1e3050; --border2:#2a4070;
+  --accent:#f0a500; --accent2:#ffbe3d;
+  --green:#22c55e; --red:#ef4444; --blue:#3b82f6;
+  --yellow:#eab308; --purple:#a855f7; --cyan:#06b6d4;
+  --text:#e2e8f0; --text2:#94a3b8;
+  --mono:'JetBrains Mono',monospace; --ui:'Rajdhani',sans-serif;
+  --r:10px; --r2:7px;
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--ui);overflow:hidden;}
+::-webkit-scrollbar{width:3px;height:3px;}
+::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px;}
+
+/* ── LAYOUT ── */
+#app{display:flex;flex-direction:column;height:100vh;position:relative;}
+.screen{flex:1;overflow-y:auto;overflow-x:hidden;padding-bottom:64px;display:none;}
+.screen.active{display:block;}
+#screenMap{display:none;padding-bottom:0;position:absolute;left:0;right:0;}
+#screenMap.active{display:flex;flex-direction:column;}
+
+/* ── HEADER ── */
+.hdr{
+  background:linear-gradient(180deg,#111d30,#0a1422);
+  border-bottom:2px solid var(--accent);
+  padding:8px 14px;display:flex;align-items:center;justify-content:space-between;
+  flex-shrink:0;box-shadow:0 4px 20px rgba(0,0,0,.7);
+  position:sticky;top:0;z-index:40;
+}
+.logo{display:flex;align-items:center;gap:8px;}
+.logo-text{font-size:20px;font-weight:700;color:var(--accent);letter-spacing:1px;}
+.logo-sub{font-size:9px;color:var(--text2);font-family:var(--mono);letter-spacing:2px;text-transform:uppercase;margin-top:-2px;}
+.hdr-right{display:flex;align-items:center;gap:8px;}
+.gps-badge{display:flex;align-items:center;gap:5px;background:var(--card);border:1px solid var(--border);border-radius:20px;padding:4px 10px;font-family:var(--mono);font-size:10px;color:var(--text2);cursor:pointer;}
+.gps-dot{width:7px;height:7px;border-radius:50%;background:var(--text2);transition:all .3s;}
+.gps-dot.searching{background:var(--yellow);animation:blink 1s infinite;}
+.gps-dot.ok{background:var(--green);box-shadow:0 0 6px var(--green);animation:gpspulse 2s infinite;}
+.gps-dot.err{background:var(--red);}
+@keyframes blink{50%{opacity:.2}}
+@keyframes gpspulse{50%{opacity:.4}}
+
+/* ── STATUS BAR ── */
+.statusbar{display:grid;grid-template-columns:repeat(4,1fr);background:var(--surf);border-bottom:1px solid var(--border);}
+.sc{background:var(--surf);padding:6px 4px;text-align:center;}
+.sv{font-family:var(--mono);font-size:16px;font-weight:700;line-height:1;}
+.sl{font-size:9px;color:var(--text2);text-transform:uppercase;letter-spacing:.8px;margin-top:1px;}
+.sv.g{color:var(--green);} .sv.r{color:var(--red);} .sv.y{color:var(--yellow);}
+.sv.b{color:var(--blue);} .sv.a{color:var(--accent);} .sv.p{color:var(--purple);}
+
+/* ── BOTTOM NAV ── */
+.bnav{position:fixed;bottom:0;left:0;right:0;z-index:50;background:var(--surf);border-top:1px solid var(--border);display:grid;grid-template-columns:repeat(5,1fr);height:60px;}
+.bnav-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:none;border:none;color:var(--text2);font-family:var(--ui);font-size:10px;letter-spacing:.5px;text-transform:uppercase;cursor:pointer;transition:color .2s;}
+.bnav-btn.active{color:var(--accent);}
+.bicon{font-size:20px;line-height:1;}
+
+/* ── DRIVE SCREEN ── */
+.chips{display:flex;gap:5px;padding:8px 10px;overflow-x:auto;scrollbar-width:none;background:var(--surf);border-bottom:1px solid var(--border);}
+.chips::-webkit-scrollbar{display:none;}
+.chip{flex-shrink:0;padding:5px 10px;background:var(--card);border:1px solid var(--border);border-radius:6px;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap;}
+.chip.active{background:var(--accent);color:#000;border-color:var(--accent);font-weight:700;}
+
+.cur-card{
+  margin:10px 10px 6px;
+  background:linear-gradient(135deg,#1a3055,#0e1e35);
+  border:1px solid var(--accent);border-radius:var(--r);
+  padding:13px 14px;box-shadow:0 0 30px rgba(240,165,0,.1);
+}
+.csl{font-size:10px;color:var(--accent);letter-spacing:2px;text-transform:uppercase;font-family:var(--mono);margin-bottom:3px;}
+.csn{font-size:24px;font-weight:700;line-height:1.1;margin-bottom:10px;}
+.cstimes{display:flex;align-items:center;gap:10px;}
+.tblk{text-align:center;}
+.tv{font-family:var(--mono);font-size:24px;font-weight:700;line-height:1;}
+.tl2{font-size:9px;color:var(--text2);text-transform:uppercase;letter-spacing:1px;}
+.tsep{font-family:var(--mono);font-size:18px;color:var(--border2);}
+.diff-badge{margin-left:auto;border-radius:8px;padding:6px 12px;font-family:var(--mono);font-size:17px;font-weight:700;border:2px solid;transition:all .3s;}
+.diff-badge.ok{background:rgba(34,197,94,.12);border-color:var(--green);color:var(--green);}
+.diff-badge.early{background:rgba(59,130,246,.12);border-color:var(--blue);color:var(--blue);}
+.diff-badge.warn{background:rgba(234,179,8,.12);border-color:var(--yellow);color:var(--yellow);}
+.diff-badge.bad{background:rgba(239,68,68,.12);border-color:var(--red);color:var(--red);}
+
+.next-row{margin:0 10px 8px;display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:8px 12px;}
+.nsa{color:var(--text2);font-size:16px;} .nsn{flex:1;font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.nst{font-family:var(--mono);font-size:17px;color:var(--accent);flex-shrink:0;}
+
+.gps-info-row{margin:0 10px 8px;display:grid;grid-template-columns:repeat(3,1fr);gap:5px;}
+.gi{background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:6px 8px;text-align:center;}
+.giv{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--blue);}
+.gil{font-size:9px;color:var(--text2);text-transform:uppercase;letter-spacing:.8px;}
+
+.stop-list-wrap{padding:0 10px 4px;}
+.sec-title{font-size:10px;color:var(--text2);font-family:var(--mono);letter-spacing:2px;text-transform:uppercase;padding:4px 0 6px;display:flex;align-items:center;gap:6px;}
+.sec-title::after{content:'';flex:1;height:1px;background:var(--border);}
+
+.srow{display:flex;align-items:center;padding:9px 10px;margin-bottom:3px;border-radius:var(--r2);border:1px solid var(--border);background:var(--card);position:relative;overflow:hidden;transition:all .2s;cursor:pointer;}
+.srow::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;}
+.srow.done{opacity:.35;} .srow.done::before{background:var(--text2);}
+.srow.curr{border-color:var(--accent);background:rgba(240,165,0,.07);} .srow.curr::before{background:var(--accent);}
+.srow.nxt{border-color:var(--blue);background:rgba(59,130,246,.07);} .srow.nxt::before{background:var(--blue);}
+.srow.future::before{background:var(--border2);}
+.snum{font-family:var(--mono);font-size:10px;color:var(--text2);width:16px;flex-shrink:0;}
+.sinfo{flex:1;min-width:0;}
+.sname2{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.smeta{font-size:10px;color:var(--text2);font-family:var(--mono);margin-top:1px;}
+.stime2{font-family:var(--mono);font-size:14px;font-weight:700;flex-shrink:0;margin-left:6px;}
+.sstatus{width:44px;text-align:right;font-family:var(--mono);font-size:11px;flex-shrink:0;margin-left:3px;}
+
+/* ── MAP SCREEN ── */
+#mapContainer{flex:1;position:relative;min-height:0;}
+#leafletMap{width:100%;height:100%;}
+.map-controls{
+  position:absolute;top:10px;right:10px;z-index:1000;
+  display:flex;flex-direction:column;gap:6px;
+}
+.map-btn{
+  width:38px;height:38px;border-radius:8px;
+  background:var(--card2);border:1px solid var(--border2);
+  color:var(--text);font-size:18px;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 2px 8px rgba(0,0,0,.5);
+}
+.map-legend{
+  position:absolute;bottom:10px;left:10px;z-index:1000;
+  background:rgba(14,22,36,.9);border:1px solid var(--border);
+  border-radius:8px;padding:8px 12px;font-family:var(--mono);font-size:10px;
+  backdrop-filter:blur(4px);
+}
+.legend-row{display:flex;align-items:center;gap:6px;margin-bottom:4px;}
+.legend-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+
+/* Event overlay on map */
+.map-event-bar{
+  background:var(--surf);border-top:1px solid var(--border);
+  padding:8px 10px;flex-shrink:0;height:52px;
+  display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;
+}
+.map-event-bar::-webkit-scrollbar{display:none;}
+.ev-chip{
+  flex-shrink:0;display:flex;align-items:center;gap:5px;
+  background:var(--card);border:1px solid var(--border);
+  border-radius:8px;padding:5px 10px;cursor:pointer;
+  font-size:12px;transition:all .15s;
+}
+.ev-chip:active{transform:scale(.94);}
+.ev-chip.nehoda{border-color:var(--red);color:var(--red);}
+.ev-chip.prekaz{border-color:var(--yellow);color:var(--yellow);}
+.ev-chip.revizor{border-color:var(--purple);color:var(--purple);}
+.ev-chip.porucha{border-color:var(--cyan);color:var(--cyan);}
+.ev-chip.volno{border-color:var(--green);color:var(--green);}
+
+/* Colleague list */
+.colleague-bar{
+  background:var(--surf);border-bottom:1px solid var(--border);
+  padding:6px 10px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;flex-shrink:0;height:36px;align-items:center;
+}
+.colleague-bar::-webkit-scrollbar{display:none;}
+.coll-chip{
+  flex-shrink:0;display:flex;align-items:center;gap:5px;
+  background:var(--card);border:1px solid var(--border);
+  border-radius:20px;padding:3px 10px;font-family:var(--mono);font-size:11px;
+}
+.coll-dot{width:6px;height:6px;border-radius:50%;}
+.coll-dot.ok{background:var(--green);}
+.coll-dot.warn{background:var(--yellow);}
+.coll-dot.alert{background:var(--red);animation:blink .7s infinite;}
+
+/* ── EDITOR / LOG / SETTINGS (same as v1) ── */
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--r);margin-bottom:8px;overflow:hidden;}
+.form-label{font-size:11px;color:var(--text2);font-family:var(--mono);letter-spacing:1px;text-transform:uppercase;margin-bottom:4px;display:block;}
+.form-input{width:100%;background:var(--card2);border:1px solid var(--border2);color:var(--text);border-radius:var(--r2);padding:9px 12px;font-family:var(--mono);font-size:14px;outline:none;transition:border-color .2s;margin-bottom:10px;}
+.form-input:focus{border-color:var(--accent);}
+.form-select{width:100%;background:var(--card2);border:1px solid var(--border2);color:var(--text);border-radius:var(--r2);padding:9px 12px;font-family:var(--mono);font-size:14px;outline:none;margin-bottom:10px;-webkit-appearance:none;}
+.btn{padding:10px 16px;border:none;border-radius:var(--r2);font-family:var(--ui);font-size:14px;font-weight:700;cursor:pointer;letter-spacing:.5px;text-transform:uppercase;transition:all .15s;}
+.btn:active{transform:scale(.96);}
+.btn-primary{background:var(--accent);color:#000;}
+.btn-secondary{background:var(--card2);border:1px solid var(--border2);color:var(--text);}
+.btn-danger{background:rgba(239,68,68,.15);border:1px solid var(--red);color:var(--red);}
+.btn-row{display:flex;gap:7px;margin-bottom:10px;flex-wrap:wrap;}
+.btn-full{width:100%;}
+
+.stop-editor-row{display:flex;align-items:center;gap:5px;background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:7px 8px;margin-bottom:4px;}
+.stop-editor-row .sn{font-family:var(--mono);font-size:10px;color:var(--text2);width:16px;flex-shrink:0;}
+.stop-editor-row .se-name{flex:1;background:var(--card2);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:5px 7px;font-family:var(--mono);font-size:12px;outline:none;}
+.stop-editor-row .se-time{width:58px;background:var(--card2);border:1px solid var(--border);color:var(--accent);border-radius:5px;padding:5px 6px;font-family:var(--mono);font-size:12px;font-weight:700;outline:none;text-align:center;}
+.stop-editor-row .se-del{background:none;border:none;color:var(--red);font-size:18px;cursor:pointer;}
+
+.list-item{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:10px 12px;margin-bottom:5px;cursor:pointer;transition:all .2s;}
+.list-item:active{background:var(--card2);}
+.li-icon{font-size:22px;flex-shrink:0;}
+.li-main{flex:1;min-width:0;}
+.li-title{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.li-sub{font-size:11px;color:var(--text2);font-family:var(--mono);margin-top:1px;}
+.li-actions{display:flex;gap:5px;flex-shrink:0;}
+.li-act{background:none;border:1px solid var(--border);color:var(--text2);border-radius:5px;padding:4px 8px;font-size:13px;cursor:pointer;}
+.li-act.ed{color:var(--blue);border-color:var(--blue);}
+.li-act.dl{color:var(--red);border-color:var(--red);}
+
+.turnus-slot{display:flex;align-items:center;gap:8px;background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:8px 10px;margin-bottom:5px;}
+.ts-num{font-family:var(--mono);font-size:11px;color:var(--text2);width:16px;}
+.ts-info{flex:1;min-width:0;}
+.ts-name{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.ts-time{font-family:var(--mono);font-size:11px;color:var(--accent);}
+.ts-rm{background:none;border:none;color:var(--red);font-size:18px;cursor:pointer;}
+
+.tabs{display:flex;gap:4px;padding:10px 10px 0;overflow-x:auto;scrollbar-width:none;}
+.tabs::-webkit-scrollbar{display:none;}
+.tab{flex-shrink:0;padding:6px 12px;background:var(--card);border:1px solid var(--border);border-radius:6px;font-family:var(--mono);font-size:11px;color:var(--text2);cursor:pointer;transition:all .15s;white-space:nowrap;}
+.tab.active{background:var(--accent);color:#000;border-color:var(--accent);font-weight:700;}
+
+.set-row{display:flex;align-items:center;justify-content:space-between;padding:11px 12px;border-bottom:1px solid var(--border);}
+.set-row:last-child{border-bottom:none;}
+.set-lbl{font-size:14px;font-weight:600;}
+.set-sub{font-size:10px;color:var(--text2);font-family:var(--mono);margin-top:2px;}
+input[type=range]{-webkit-appearance:none;width:110px;height:3px;border-radius:2px;background:var(--border2);outline:none;}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:var(--accent);cursor:pointer;}
+.tog{width:44px;height:24px;background:var(--border2);border-radius:12px;position:relative;cursor:pointer;border:none;flex-shrink:0;transition:background .3s;}
+.tog.on{background:var(--green);}
+.tog::after{content:'';position:absolute;width:18px;height:18px;background:#fff;border-radius:50%;top:3px;left:3px;transition:transform .3s;box-shadow:0 1px 4px rgba(0,0,0,.4);}
+.tog.on::after{transform:translateX(20px);}
+
+.log-entry{background:var(--card);border:1px solid var(--border);border-radius:var(--r2);padding:10px 12px;margin-bottom:5px;}
+.le-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;}
+.le-stop{font-size:14px;font-weight:600;}
+.le-diff{font-family:var(--mono);font-size:13px;font-weight:700;}
+.le-meta{font-size:11px;color:var(--text2);font-family:var(--mono);}
+.log-empty{text-align:center;padding:40px 20px;color:var(--text2);font-family:var(--mono);font-size:13px;}
+
+/* ── ALERTS ── */
+.alert-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:200;align-items:center;justify-content:center;backdrop-filter:blur(4px);}
+.alert-overlay.show{display:flex;}
+.alert-box{background:var(--card);border:2px solid var(--red);border-radius:14px;padding:22px;width:86%;max-width:340px;text-align:center;animation:ain .25s ease;}
+.alert-box.warn{border-color:var(--yellow);}
+.alert-box.info{border-color:var(--blue);}
+@keyframes ain{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
+.aicon{font-size:44px;margin-bottom:10px;}
+.atitle{font-size:20px;font-weight:700;margin-bottom:6px;}
+.amsg{font-size:13px;color:var(--text2);margin-bottom:16px;font-family:var(--mono);white-space:pre-line;line-height:1.5;}
+.abtn{background:var(--accent);color:#000;border:none;border-radius:7px;padding:9px 26px;font-size:15px;font-weight:700;font-family:var(--ui);cursor:pointer;letter-spacing:1px;text-transform:uppercase;}
+
+/* Modal */
+.modal-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:150;align-items:flex-end;justify-content:center;backdrop-filter:blur(3px);}
+.modal-overlay.show{display:flex;}
+.modal{background:var(--card2);border:1px solid var(--border2);border-radius:16px 16px 0 0;padding:16px;width:100%;max-width:480px;max-height:85vh;overflow-y:auto;animation:slideup .25s ease;}
+@keyframes slideup{from{transform:translateY(100%)}to{transform:translateY(0)}}
+.modal-title{font-size:17px;font-weight:700;color:var(--accent);margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;}
+.modal-close{background:none;border:none;color:var(--text2);font-size:22px;cursor:pointer;}
+
+/* FAB */
+.fab{position:fixed;right:14px;bottom:72px;z-index:45;width:52px;height:52px;border-radius:50%;background:var(--accent);color:#000;border:none;font-size:24px;cursor:pointer;box-shadow:0 4px 16px rgba(240,165,0,.4);display:flex;align-items:center;justify-content:center;transition:transform .1s;}
+.fab:active{transform:scale(.9);}
+
+/* Toast */
+.toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);background:var(--card2);border:1px solid var(--border2);border-radius:8px;padding:8px 16px;font-family:var(--mono);font-size:12px;color:var(--text);z-index:300;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.5);}
+.toast.show{opacity:1;}
+
+/* Firebase status */
+.fb-status{display:flex;align-items:center;gap:5px;font-family:var(--mono);font-size:10px;color:var(--text2);}
+.fb-dot{width:6px;height:6px;border-radius:50%;background:var(--text2);}
+.fb-dot.ok{background:var(--green);}
+.fb-dot.err{background:var(--red);}
+
+/* Badge */
+.badge{display:inline-flex;align-items:center;border-radius:5px;padding:2px 7px;font-family:var(--mono);font-size:11px;font-weight:700;}
+.badge-bus{background:rgba(59,130,246,.2);color:var(--blue);border:1px solid var(--blue);}
+.badge-tram{background:rgba(34,197,94,.2);color:var(--green);border:1px solid var(--green);}
+.badge-vlak{background:rgba(168,85,247,.2);color:var(--purple);border:1px solid var(--purple);}
+
+/* Leaflet dark */
+.leaflet-tile-pane{filter:brightness(.85) saturate(.8);}
+.leaflet-popup-content-wrapper{background:var(--card2);border:1px solid var(--border2);color:var(--text);border-radius:10px;box-shadow:0 4px 20px rgba(0,0,0,.6);}
+.leaflet-popup-content{font-family:var(--mono);font-size:12px;color:var(--text);}
+.leaflet-popup-tip{background:var(--card2);}
+.leaflet-control-zoom a{background:var(--card2)!important;color:var(--text)!important;border-color:var(--border)!important;}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- HEADER -->
+<header class="hdr">
+  <div class="logo">
+    <span style="font-size:22px">🛡️</span>
+    <div><div class="logo-text">BusGuard</div><div class="logo-sub">v2.0 · GPS + Mapa</div></div>
+  </div>
+  <div class="hdr-right">
+    <div class="fb-status"><div class="fb-dot" id="fbDot"></div><span id="fbLabel">offline</span></div>
+    <div class="gps-badge" onclick="retryGPS()">
+      <div class="gps-dot" id="gpsDot"></div>
+      <span id="gpsLabel">GPS</span>
+    </div>
+  </div>
+</header>
+
+<!-- STATUS BAR -->
+<div class="statusbar">
+  <div class="sc"><div class="sv a" id="sCas">--:--</div><div class="sl">Čas</div></div>
+  <div class="sc"><div class="sv g" id="sDiff">—</div><div class="sl">Předjetí</div></div>
+  <div class="sc"><div class="sv b" id="sKmh">—</div><div class="sl">km/h</div></div>
+  <div class="sc"><div class="sv p" id="sLogs">0</div><div class="sl">Záznamy</div></div>
+</div>
+
+<!-- ══ SCREEN: DRIVE ══ -->
+<div class="screen active" id="screenDrive">
+  <div class="chips" id="spojChips"><div style="color:var(--text2);font-family:var(--mono);font-size:12px;padding:4px 8px;">Žádný turnus → Editor</div></div>
+  <div class="cur-card">
+    <div class="csl">▶ Aktuální zastávka</div>
+    <div class="csn" id="curStopName">Vyberte spoj →</div>
+    <div class="cstimes">
+      <div class="tblk"><div class="tv a" id="curPlan">--:--</div><div class="tl2">Plán</div></div>
+      <div class="tsep">→</div>
+      <div class="tblk"><div class="tv g" id="curReal">--:--</div><div class="tl2">Skuteč.</div></div>
+      <div class="diff-badge ok" id="diffBadge">—</div>
+    </div>
+  </div>
+  <div class="next-row">
+    <span class="nsa">▶▶</span>
+    <span class="nsn" id="nextStopName">—</span>
+    <span class="nst" id="nextStopTime">--:--</span>
+  </div>
+  <div class="gps-info-row">
+    <div class="gi"><div class="giv" id="giSpd">—</div><div class="gil">km/h</div></div>
+    <div class="gi"><div class="giv" id="giAcc">—</div><div class="gil">GPS ±m</div></div>
+    <div class="gi"><div class="giv" id="giDist">—</div><div class="gil">Do zast.</div></div>
+  </div>
+  <div class="stop-list-wrap">
+    <div class="sec-title">Zastávky spoje</div>
+    <div id="stopListDrive"></div>
+  </div>
+</div>
+
+<!-- ══ SCREEN: MAP ══ -->
+<div class="screen" id="screenMap">
+  <!-- Colleague bar -->
+  <div class="colleague-bar" id="colleagueBar">
+    <div style="color:var(--text2);font-family:var(--mono);font-size:11px;padding:2px 4px;">Kolegové: připojuji…</div>
+  </div>
+  <!-- Map -->
+  <div id="mapContainer">
+    <div id="leafletMap"></div>
+    <div class="map-controls">
+      <button class="map-btn" onclick="centerOnMe()" title="Moje poloha">📍</button>
+      <button class="map-btn" onclick="showAllStops()" title="Všechny zastávky">🚏</button>
+      <button class="map-btn" onclick="toggleMapStyle()" title="Styl mapy">🗺️</button>
+    </div>
+    <div class="map-legend">
+      <div class="legend-row"><div class="legend-dot" style="background:#f0a500"></div>Moje poloha</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#3b82f6"></div>Zastávka spoje</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#22c55e"></div>Kolega OK</div>
+      <div class="legend-row"><div class="legend-dot" style="background:#ef4444"></div>Událost / Alert</div>
+    </div>
+  </div>
+  <!-- Event bar -->
+  <div class="map-event-bar">
+    <div class="ev-chip nehoda" onclick="reportEvent('nehoda')">🚨 Nehoda</div>
+    <div class="ev-chip prekaz" onclick="reportEvent('prekaz')">🚧 Překážka</div>
+    <div class="ev-chip revizor" onclick="reportEvent('revizor')">🎫 Revizor</div>
+    <div class="ev-chip porucha" onclick="reportEvent('porucha')">🔧 Porucha</div>
+    <div class="ev-chip volno" onclick="reportEvent('volno')">✅ Volno</div>
+  </div>
+</div>
+
+<!-- ══ SCREEN: EDITOR ══ -->
+<div class="screen" id="screenEditor">
+  <div class="tabs" id="editorTabs">
+    <div class="tab active" onclick="edTab('spoje')">Spoje</div>
+    <div class="tab" onclick="edTab('zastavky')">Zastávky</div>
+    <div class="tab" onclick="edTab('turnus')">Turnus</div>
+    <div class="tab" onclick="edTab('alarmy')">Budíky</div>
+    <div class="tab" onclick="edTab('sdileni')">Sdílení</div>
+  </div>
+  <div id="editorContent"></div>
+</div>
+
+<!-- ══ SCREEN: LOG ══ -->
+<div class="screen" id="screenLog">
+  <div style="padding:10px;">
+    <div class="sec-title">Záznamy jízdy</div>
+    <div class="btn-row">
+      <button class="btn btn-secondary" onclick="exportLog()">📤 CSV</button>
+      <button class="btn btn-danger" onclick="clearLog()">🗑️ Smazat</button>
+    </div>
+    <div id="logList"></div>
+  </div>
+</div>
+
+<!-- ══ SCREEN: SETTINGS ══ -->
+<div class="screen" id="screenSettings">
+  <div style="padding:10px;">
+    <div class="card">
+      <div class="set-row"><div><div class="set-lbl">GPS sledování</div><div class="set-sub">Poloha každé 2s</div></div><button class="tog on" id="togGPS" onclick="toggleGPS()"></button></div>
+      <div class="set-row"><div><div class="set-lbl">Radius zastávky: <span id="radVal">50</span>m</div><div class="set-sub">Přepnutí při GPS přiblížení</div></div><input type="range" min="20" max="200" value="50" id="radRange" oninput="C.gpsRadius=+this.value;$('radVal').textContent=C.gpsRadius;save()"></div>
+      <div class="set-row"><div><div class="set-lbl">Vibrace</div></div><button class="tog on" id="togVib" onclick="toggleVib()"></button></div>
+      <div class="set-row"><div><div class="set-lbl">Zvuk</div></div><button class="tog on" id="togSound" onclick="toggleSound()"></button></div>
+    </div>
+    <div class="sec-title" style="padding:10px 0 8px;">Sankční limity</div>
+    <div class="card">
+      <div class="set-row"><div><div class="set-lbl">Max předjetí: <span id="earlyVal">30</span>s</div><div class="set-sub">Varování + záznam</div></div><input type="range" min="5" max="120" value="30" id="earlyRange" oninput="C.earlyLimit=+this.value;$('earlyVal').textContent=C.earlyLimit;save()"></div>
+      <div class="set-row"><div><div class="set-lbl">Varovat zpoždění: <span id="lateVal">90</span>s</div></div><input type="range" min="30" max="600" value="90" id="lateRange" oninput="C.lateLimit=+this.value;$('lateVal').textContent=C.lateLimit;save()"></div>
+      <div class="set-row"><div><div class="set-lbl">Upozornění před odjezdem: <span id="preVal">2</span>min</div></div><input type="range" min="1" max="10" value="2" id="preRange" oninput="C.preDep=+this.value;$('preVal').textContent=C.preDep;save()"></div>
+    </div>
+    <div class="sec-title" style="padding:10px 0 8px;">Sdílení polohy (Firebase)</div>
+    <div class="card">
+      <div class="set-row"><div><div class="set-lbl">Jméno / přezdívka</div><div class="set-sub">Viditelné kolegům</div></div><input class="form-input" id="driverName" placeholder="např. Novotný" style="width:120px;margin:0;padding:5px 8px;" onchange="C.driverName=this.value;save();reconnectFB()"></div>
+      <div class="set-row"><div><div class="set-lbl">Firebase URL</div><div class="set-sub">Společný real-time DB</div></div></div>
+      <div style="padding:0 12px 12px;"><input class="form-input" id="fbUrl" placeholder="https://xxx.firebaseio.com" style="margin-bottom:6px;" onchange="C.fbUrl=this.value;save()"><button class="btn btn-primary btn-full" onclick="reconnectFB()">🔗 Připojit</button></div>
+      <div class="set-row"><div><div class="set-lbl">Sdílet polohu</div><div class="set-sub">Kolegové vidí tebe na mapě</div></div><button class="tog on" id="togShare" onclick="toggleShare()"></button></div>
+    </div>
+    <div class="sec-title" style="padding:10px 0 8px;">Data</div>
+    <div class="card">
+      <div class="set-row"><div><div class="set-lbl">Export .busguard</div></div><button class="btn btn-secondary" onclick="exportData()">Export</button></div>
+      <div class="set-row"><div><div class="set-lbl">Import .busguard</div></div><button class="btn btn-secondary" onclick="$('importFile').click()">Import</button></div>
+    </div>
+  </div>
+</div>
+
+<!-- BOTTOM NAV -->
+<nav class="bnav">
+  <button class="bnav-btn active" id="navDrive" onclick="showScreen('Drive')"><span class="bicon">🚌</span><span>Jízda</span></button>
+  <button class="bnav-btn" id="navMap" onclick="showScreen('Map')"><span class="bicon">🗺️</span><span>Mapa</span></button>
+  <button class="bnav-btn" id="navEditor" onclick="showScreen('Editor')"><span class="bicon">✏️</span><span>Editor</span></button>
+  <button class="bnav-btn" id="navLog" onclick="showScreen('Log')"><span class="bicon">📋</span><span>Záznamy</span></button>
+  <button class="bnav-btn" id="navSettings" onclick="showScreen('Settings')"><span class="bicon">⚙️</span><span>Nast.</span></button>
+</nav>
+
+</div><!-- /app -->
+
+<!-- FAB -->
+<button class="fab" id="fabBtn" onclick="fabAction()">📍</button>
+
+<!-- ALERT -->
+<div class="alert-overlay" id="alertOverlay">
+  <div class="alert-box" id="alertBox">
+    <div class="aicon" id="alertIcon">⚠️</div>
+    <div class="atitle" id="alertTitle">Upozornění</div>
+    <div class="amsg" id="alertMsg"></div>
+    <button class="abtn" onclick="closeAlert()">OK</button>
+  </div>
+</div>
+
+<!-- MODAL -->
+<div class="modal-overlay" id="modalOverlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal" id="modalContent"></div>
+</div>
+
+<input type="file" id="importFile" accept=".busguard,.json" style="display:none" onchange="importData(event)">
+<div class="toast" id="toast"></div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════
+//  BusGuard v2.0
+// ══════════════════════════════════════════════════════════════════
+
+// ─── STOP COORDINATES ─────────────────────────────────────────────
+const STOP_COORDS = {
+  "Nýdek,náměstí":                    {lat:49.6592711,lng:18.763653},
+  "Nýdek,Střelmá,hájenka":            {lat:49.6571428,lng:18.7759475},
+  "Nýdek,Střelmá":                    {lat:49.6574517,lng:18.7882253},
+  "Nýdek,Nýdečanka":                  {lat:49.6565133,lng:18.7569447},
+  "Bystřice,Pila":                    {lat:49.6539269,lng:18.7472458},
+  "Bystřice,pod Prašivou":            {lat:49.6489333,lng:18.7401619},
+  "Bystřice,u Baráků":                {lat:49.6433486,lng:18.7329006},
+  "Bystřice,U kostela":               {lat:49.6384544,lng:18.7250861},
+  "Bystřice,žel.st.":                 {lat:49.6362533,lng:18.7179450},
+  "Bystřice,Na Paseky":               {lat:49.6290817,lng:18.7164536},
+  "Bystřice,Na Pasekách,Pod Lipami":  {lat:49.6236839,lng:18.7122956},
+  "Bystřice,u Raszky":                {lat:49.6194078,lng:18.7096386},
+  "Bystřice,Křivá":                   {lat:49.6132431,lng:18.7072392},
+  "Vendryně,Moržol":                  {lat:49.6483497,lng:18.7033311},
+  "Vendryně,Na Černovském":           {lat:49.6549989,lng:18.6969242},
+  "Vendryně,Na Černovskem":           {lat:49.6549989,lng:18.6969242},
+  "Třinec,Lyžbice,škola":             {lat:49.6646614,lng:18.6863364},
+  "Třinec,Lyžbice,nám.T.G.Masaryka": {lat:49.6697922,lng:18.6808853},
+  "Třinec,aut.st.":                   {lat:49.6804886,lng:18.6667900},
+  "Třinec,aut.st.pod Kanadou":        {lat:49.6835481,lng:18.6527806},
+  "Třinec,žel.válcovna C-D":          {lat:49.6980744,lng:18.6316892},
+  "Třinec,magistrát":                 {lat:49.676200, lng:18.674300},
+  "Třinec,Lyžbice,rest.Zobawa":       {lat:49.6605225,lng:18.6899261},
+  "Vendryně,u žel.st.":               {lat:49.6572875,lng:18.6967411},
+  "Vendryně,u kříže":                 {lat:49.6595306,lng:18.6984311},
+  "Vendryně,školy":                   {lat:49.6637611,lng:18.7040311},
+  "Vendryně,Czytelnia":               {lat:49.6672975,lng:18.7114600},
+  "Vendryně,Gornionka":               {lat:49.6679039,lng:18.7193031},
+  "Vendryně,konečná":                 {lat:49.6680528,lng:18.7284794},
+  "Nýdek,Gora,lyžařský můstek":       {lat:49.6653253,lng:18.7659111},
+  "Nýdek,Gora,Čantoryje":             {lat:49.6684456,lng:18.7682056},
+  "Nýdek,Gora":                       {lat:49.6738092,lng:18.7672939},
+  "Nýdek,Gora,konečná":               {lat:49.6776581,lng:18.7639408},
+};
+
+// ─── SPOJE DATA ───────────────────────────────────────────────────
+const SPOJE_DEFAULT = [
+  {id:"773-9",nazev:"773-9",typ:"BUS",zastavky:[
+    {n:"Nýdek,náměstí",t:"12:33"},{n:"Nýdek,Střelmá,hájenka",t:"12:35"},{n:"Nýdek,Střelmá",t:"12:37"}
+  ]},
+  {id:"773-10",nazev:"773-10",typ:"BUS",zastavky:[
+    {n:"Nýdek,Střelmá",t:"12:42"},{n:"Nýdek,Střelmá,hájenka",t:"12:44"},{n:"Nýdek,náměstí",t:"12:50"},
+    {n:"Nýdek,Nýdečanka",t:"12:52"},{n:"Bystřice,Pila",t:"12:54"},{n:"Bystřice,pod Prašivou",t:"12:55"},
+    {n:"Bystřice,u Baráků",t:"12:57"},{n:"Bystřice,U kostela",t:"12:58"},{n:"Bystřice,žel.st.",t:"13:00"}
+  ]},
+  {id:"787-128",nazev:"787-128",typ:"BUS",zastavky:[
+    {n:"Bystřice,Na Paseky",t:"13:09"},{n:"Bystřice,Na Pasekách,Pod Lipami",t:"13:10"},
+    {n:"Bystřice,u Raszky",t:"13:11"},{n:"Bystřice,Křivá",t:"13:12"},{n:"Vendryně,Moržol",t:"13:17"},
+    {n:"Vendryně,Na Černovském",t:"13:18"},{n:"Třinec,Lyžbice,škola",t:"13:21"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"13:22"},{n:"Třinec,aut.st.",t:"13:25"},
+    {n:"Třinec,aut.st.pod Kanadou",t:"13:28"}
+  ]},
+  {id:"900-119",nazev:"900-119",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.pod Kanadou",t:"13:28"},{n:"Třinec,žel.válcovna C-D",t:"13:34"}
+  ]},
+  {id:"900-40",nazev:"900-40",typ:"BUS",zastavky:[
+    {n:"Třinec,žel.válcovna C-D",t:"14:03"},{n:"Třinec,aut.st.pod Kanadou",t:"14:13"}
+  ]},
+  {id:"787-131",nazev:"787-131",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.pod Kanadou",t:"14:15"},{n:"Třinec,aut.st.",t:"14:17"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"14:21"},{n:"Třinec,Lyžbice,škola",t:"14:22"},
+    {n:"Vendryně,Na Černovském",t:"14:25"},{n:"Vendryně,Moržol",t:"14:26"},
+    {n:"Bystřice,Na Paseky",t:"14:39"}
+  ]},
+  {id:"787-97",nazev:"787-97",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"15:00"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"15:04"},
+    {n:"Třinec,Lyžbice,škola",t:"15:05"},{n:"Vendryně,Na Černovskem",t:"15:07"},
+    {n:"Vendryně,Moržol",t:"15:08"},{n:"Bystřice,Na Paseky",t:"15:16"}
+  ]},
+  {id:"769-15",nazev:"769-15",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"15:35"},{n:"Třinec,magistrát",t:"15:37"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"15:40"},{n:"Třinec,Lyžbice,škola",t:"15:42"},
+    {n:"Třinec,Lyžbice,rest.Zobawa",t:"15:44"},{n:"Vendryně,u žel.st.",t:"15:48"},
+    {n:"Vendryně,u kříže",t:"15:49"},{n:"Vendryně,školy",t:"15:51"},
+    {n:"Vendryně,Czytelnia",t:"15:53"},{n:"Vendryně,Gornionka",t:"15:54"},
+    {n:"Vendryně,konečná",t:"15:56"}
+  ]},
+  {id:"769-28",nazev:"769-28",typ:"BUS",zastavky:[
+    {n:"Vendryně,konečná",t:"16:00"},{n:"Vendryně,Gornionka",t:"16:02"},
+    {n:"Vendryně,Czytelnia",t:"16:04"},{n:"Vendryně,školy",t:"16:06"},
+    {n:"Vendryně,u kříže",t:"16:08"},{n:"Vendryně,u žel.st.",t:"16:09"},
+    {n:"Třinec,Lyžbice,rest.Zobawa",t:"16:11"},{n:"Třinec,Lyžbice,škola",t:"16:12"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"16:13"},{n:"Třinec,magistrát",t:"16:14"},
+    {n:"Třinec,aut.st.",t:"16:17"}
+  ]},
+  {id:"769-17",nazev:"769-17",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"16:35"},{n:"Třinec,magistrát",t:"16:37"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"16:39"},{n:"Třinec,Lyžbice,škola",t:"16:40"},
+    {n:"Třinec,Lyžbice,rest.Zobawa",t:"16:41"},{n:"Vendryně,u žel.st.",t:"16:43"},
+    {n:"Vendryně,u kříže",t:"16:44"},{n:"Vendryně,školy",t:"16:46"},
+    {n:"Vendryně,Czytelnia",t:"16:48"},{n:"Vendryně,Gornionka",t:"16:49"},
+    {n:"Vendryně,konečná",t:"16:51"}
+  ]},
+  {id:"769-30",nazev:"769-30",typ:"BUS",zastavky:[
+    {n:"Vendryně,konečná",t:"16:57"},{n:"Vendryně,Gornionka",t:"16:59"},
+    {n:"Vendryně,Czytelnia",t:"17:04"},{n:"Vendryně,školy",t:"17:06"},
+    {n:"Vendryně,u kříže",t:"17:08"},{n:"Vendryně,u žel.st.",t:"17:09"},
+    {n:"Třinec,Lyžbice,rest.Zobawa",t:"17:11"},{n:"Třinec,Lyžbice,škola",t:"17:12"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"17:13"},{n:"Třinec,magistrát",t:"17:14"},
+    {n:"Třinec,aut.st.",t:"17:17"}
+  ]},
+  {id:"769-19",nazev:"769-19",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"18:35"},{n:"Třinec,magistrát",t:"18:37"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"18:39"},{n:"Třinec,Lyžbice,škola",t:"18:40"},
+    {n:"Třinec,Lyžbice,rest.Zobawa",t:"18:41"},{n:"Vendryně,u žel.st.",t:"18:43"},
+    {n:"Vendryně,u kříže",t:"18:44"},{n:"Vendryně,školy",t:"18:46"},
+    {n:"Vendryně,Czytelnia",t:"18:48"},{n:"Vendryně,Gornionka",t:"18:53"},
+    {n:"Vendryně,konečná",t:"18:55"}
+  ]},
+  {id:"769-32",nazev:"769-32",typ:"BUS",zastavky:[
+    {n:"Vendryně,konečná",t:"19:00"},{n:"Vendryně,Gornionka",t:"19:02"},
+    {n:"Vendryně,Czytelnia",t:"19:04"},{n:"Vendryně,školy",t:"19:06"},
+    {n:"Vendryně,u kříže",t:"19:08"},{n:"Vendryně,u žel.st.",t:"19:09"},
+    {n:"Třinec,Lyžbice,rest.Zobawa",t:"19:11"},{n:"Třinec,Lyžbice,škola",t:"19:12"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"19:13"},{n:"Třinec,magistrát",t:"19:14"},
+    {n:"Třinec,aut.st.",t:"19:17"}
+  ]},
+  {id:"772-13",nazev:"772-13",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"20:10"},{n:"Třinec,magistrát",t:"20:12"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"20:14"},{n:"Třinec,Lyžbice,škola",t:"20:15"},
+    {n:"Třinec,Lyžbice,rest.Zobawa",t:"20:16"},{n:"Vendryně,Na Černovském",t:"20:18"},
+    {n:"Vendryně,Moržol",t:"20:20"},{n:"Bystřice,žel.st.",t:"20:25"},
+    {n:"Bystřice,U kostela",t:"20:26"},{n:"Bystřice,u Baráků",t:"20:27"},
+    {n:"Bystřice,pod Prašivou",t:"20:28"},{n:"Bystřice,Pila",t:"20:30"},
+    {n:"Nýdek,Nýdečanka",t:"20:31"},{n:"Nýdek,náměstí",t:"20:33"},
+    {n:"Nýdek,Gora,lyžařský můstek",t:"20:35"},{n:"Nýdek,Gora,Čantoryje",t:"20:37"},
+    {n:"Nýdek,Gora",t:"20:39"},{n:"Nýdek,Gora,konečná",t:"20:41"}
+  ]},
+  {id:"772-20",nazev:"772-20",typ:"BUS",zastavky:[
+    {n:"Nýdek,Gora,konečná",t:"20:45"},{n:"Nýdek,Gora",t:"20:47"},
+    {n:"Nýdek,Gora,Čantoryje",t:"20:49"},{n:"Nýdek,Gora,lyžařský můstek",t:"20:50"},
+    {n:"Nýdek,náměstí",t:"20:55"},{n:"Nýdek,Nýdečanka",t:"20:57"},
+    {n:"Bystřice,Pila",t:"20:58"},{n:"Bystřice,pod Prašivou",t:"21:00"},
+    {n:"Bystřice,u Baráků",t:"21:02"},{n:"Bystřice,U kostela",t:"21:03"},
+    {n:"Bystřice,žel.st.",t:"21:05"},{n:"Vendryně,Moržol",t:"21:09"},
+    {n:"Vendryně,Na Černovském",t:"21:10"},{n:"Třinec,Lyžbice,rest.Zobawa",t:"21:12"},
+    {n:"Třinec,Lyžbice,škola",t:"21:13"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"21:14"},
+    {n:"Třinec,magistrát",t:"21:15"},{n:"Třinec,aut.st.",t:"21:17"},
+    {n:"Třinec,aut.st.pod Kanadou",t:"21:21"}
+  ]},
+  {id:"900-27",nazev:"900-27",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.pod Kanadou",t:"21:25"},{n:"Třinec,žel.válcovna C-D",t:"21:31"}
+  ]},
+  {id:"900-134",nazev:"900-134",typ:"BUS",zastavky:[
+    {n:"Třinec,žel.válcovna C-D",t:"22:08"},{n:"Třinec,aut.st.pod Kanadou",t:"22:17"}
+  ]},
+  {id:"772-15",nazev:"772-15",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.pod Kanadou",t:"22:22"},{n:"Třinec,aut.st.",t:"22:23"},
+    {n:"Třinec,magistrát",t:"22:30"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"22:32"},
+    {n:"Třinec,Lyžbice,škola",t:"22:34"},{n:"Třinec,Lyžbice,rest.Zobawa",t:"22:35"},
+    {n:"Vendryně,Na Černovském",t:"22:36"},{n:"Vendryně,Moržol",t:"22:38"},
+    {n:"Bystřice,žel.st.",t:"22:45"},{n:"Bystřice,Na Paseky",t:"22:46"},
+    {n:"Bystřice,U kostela",t:"22:48"},{n:"Bystřice,u Baráků",t:"22:49"},
+    {n:"Bystřice,pod Prašivou",t:"22:50"},{n:"Bystřice,Pila",t:"22:52"},
+    {n:"Nýdek,Nýdečanka",t:"22:53"},{n:"Nýdek,náměstí",t:"22:55"},
+    {n:"Nýdek,Gora,lyžařský můstek",t:"22:57"},{n:"Nýdek,Gora,Čantoryje",t:"22:59"},
+    {n:"Nýdek,Gora",t:"23:01"},{n:"Nýdek,Gora,konečná",t:"23:01"}
+  ]},
+];
+
+const TURNUS_DEFAULT = {
+  id:"turnus-59-2",
+  nazev:"Turnus 59.2",
+  spojIds:["773-9","773-10","787-128","900-119","900-40","787-131","787-97",
+           "769-15","769-28","769-17","769-30","769-19","769-32","772-13",
+           "772-20","900-27","900-134","772-15"]
+};
+
+// ─── TURNUS NEDĚLE – SPOJE ────────────────────────────────────────
+const SPOJE_NEDELE = [
+  {id:"nd-787-4",nazev:"787-4",typ:"BUS",zastavky:[
+    {n:"Jablunkov,aut.st.",t:"05:12"},{n:"Nýdek,Nýdečanka",t:"05:32"},
+    {n:"Bystřice,Pila",t:"05:34"},{n:"Bystřice,pod Prašivou",t:"05:36"},
+    {n:"Bystřice,u Baráků",t:"05:38"},{n:"Bystřice,U kostela",t:"05:40"},
+    {n:"Bystřice,žel.st.",t:"05:42"},{n:"Bystřice,Na Paseky",t:"05:51"}
+  ]},
+  {id:"nd-787-3",nazev:"787-3",typ:"BUS",zastavky:[
+    {n:"Bystřice,Na Paseky",t:"05:56"},{n:"Bystřice,žel.st.",t:"05:59"},
+    {n:"Bystřice,U kostela",t:"06:00"},{n:"Bystřice,u Baráků",t:"06:01"},
+    {n:"Bystřice,pod Prašivou",t:"06:02"},{n:"Bystřice,Pila",t:"06:04"},
+    {n:"Nýdek,Nýdečanka",t:"06:06"},{n:"Jablunkov,aut.st.",t:"06:23"}
+  ]},
+  {id:"nd-787-10",nazev:"787-10",typ:"BUS",zastavky:[
+    {n:"Jablunkov,aut.st.",t:"06:45"},{n:"Nýdek,Nýdečanka",t:"07:02"},
+    {n:"Bystřice,Pila",t:"07:04"},{n:"Bystřice,pod Prašivou",t:"07:05"},
+    {n:"Bystřice,u Baráků",t:"07:06"},{n:"Bystřice,U kostela",t:"07:07"},
+    {n:"Bystřice,žel.st.",t:"07:09"},{n:"Bystřice,Na Paseky",t:"07:14"}
+  ]},
+  {id:"nd-787-13",nazev:"787-13",typ:"BUS",zastavky:[
+    {n:"Bystřice,Na Paseky",t:"07:21"},{n:"Bystřice,žel.st.",t:"07:24"},
+    {n:"Bystřice,U kostela",t:"07:25"},{n:"Bystřice,u Baráků",t:"07:26"},
+    {n:"Bystřice,pod Prašivou",t:"07:27"},{n:"Bystřice,Pila",t:"07:28"},
+    {n:"Nýdek,Nýdečanka",t:"07:30"},{n:"Jablunkov,aut.st.",t:"07:58"}
+  ]},
+  {id:"nd-787-18",nazev:"787-18",typ:"BUS",zastavky:[
+    {n:"Jablunkov,aut.st.",t:"08:30"},{n:"Nýdek,Nýdečanka",t:"08:47"},
+    {n:"Bystřice,Pila",t:"08:49"},{n:"Bystřice,pod Prašivou",t:"08:50"},
+    {n:"Bystřice,u Baráků",t:"08:51"},{n:"Bystřice,U kostela",t:"08:52"},
+    {n:"Bystřice,žel.st.",t:"08:54"},{n:"Bystřice,Na Paseky",t:"09:09"}
+  ]},
+  {id:"nd-787-17",nazev:"787-17",typ:"BUS",zastavky:[
+    {n:"Bystřice,Na Paseky",t:"09:11"},{n:"Bystřice,žel.st.",t:"09:14"},
+    {n:"Bystřice,U kostela",t:"09:15"},{n:"Bystřice,u Baráků",t:"09:16"},
+    {n:"Bystřice,pod Prašivou",t:"09:17"},{n:"Bystřice,Pila",t:"09:18"},
+    {n:"Nýdek,Nýdečanka",t:"09:20"},{n:"Jablunkov,aut.st.",t:"09:48"}
+  ]},
+  {id:"nd-787-120",nazev:"787-120",typ:"BUS",zastavky:[
+    {n:"Jablunkov,aut.st.",t:"10:14"},{n:"Bystřice,žel.st.",t:"10:24"},
+    {n:"Bystřice,Na Paseky",t:"10:30"},{n:"Bystřice,Na Pasekách,Pod Lipami",t:"10:31"},
+    {n:"Bystřice,u Raszky",t:"10:32"},{n:"Bystřice,Křivá",t:"10:33"},
+    {n:"Vendryně,Moržol",t:"10:38"},{n:"Vendryně,Na Černovském",t:"10:39"},
+    {n:"Třinec,Lyžbice,škola",t:"10:42"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"10:43"},
+    {n:"Třinec,aut.st.",t:"10:46"}
+  ]},
+  {id:"nd-768-11",nazev:"768-11",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"12:41"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"12:44"},
+    {n:"Třinec,Lyžbice,škola",t:"12:45"},{n:"Vendryně,Na Černovském",t:"12:48"},
+    {n:"Vendryně,Moržol",t:"12:49"},{n:"Vendryně,Czytelnia",t:"12:52"},
+    {n:"Vendryně,vápenka",t:"12:55"}
+  ]},
+  {id:"nd-768-8",nazev:"768-8",typ:"BUS",zastavky:[
+    {n:"Vendryně,vápenka",t:"13:02"},{n:"Vendryně,Czytelnia",t:"13:04"},
+    {n:"Vendryně,Moržol",t:"13:07"},{n:"Vendryně,Na Černovském",t:"13:08"},
+    {n:"Třinec,Lyžbice,škola",t:"13:11"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"13:12"},
+    {n:"Třinec,aut.st.",t:"13:20"}
+  ]},
+  {id:"nd-769-11",nazev:"769-11",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"13:35"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"13:38"},
+    {n:"Třinec,Lyžbice,škola",t:"13:39"},{n:"Vendryně,u žel.st.",t:"13:42"},
+    {n:"Vendryně,u kříže",t:"13:43"},{n:"Vendryně,školy",t:"13:45"},
+    {n:"Vendryně,Czytelnia",t:"13:47"},{n:"Vendryně,vápenka",t:"13:49"},
+    {n:"Vendryně,konečná",t:"13:51"}
+  ]},
+  {id:"nd-768-10",nazev:"768-10",typ:"BUS",zastavky:[
+    {n:"Vendryně,konečná",t:"13:53"},{n:"Vendryně,vápenka",t:"13:55"},
+    {n:"Vendryně,Czytelnia",t:"13:57"},{n:"Vendryně,školy",t:"13:59"},
+    {n:"Vendryně,u kříže",t:"14:01"},{n:"Vendryně,u žel.st.",t:"14:02"},
+    {n:"Třinec,Lyžbice,škola",t:"14:05"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"14:06"},
+    {n:"Třinec,aut.st.",t:"14:10"}
+  ]},
+  {id:"nd-768-13",nazev:"768-13",typ:"BUS",zastavky:[
+    {n:"Třinec,Konská,žel.st.",t:"14:27"},{n:"Třinec,aut.st.",t:"14:30"},
+    {n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"14:33"},{n:"Třinec,Lyžbice,škola",t:"14:34"},
+    {n:"Vendryně,Na Černovském",t:"14:37"},{n:"Vendryně,Moržol",t:"14:38"},
+    {n:"Vendryně,Czytelnia",t:"14:41"},{n:"Vendryně,vápenka",t:"14:43"}
+  ]},
+  {id:"nd-769-24",nazev:"769-24",typ:"BUS",zastavky:[
+    {n:"Vendryně,vápenka",t:"15:02"},{n:"Vendryně,Czytelnia",t:"15:04"},
+    {n:"Vendryně,školy",t:"15:06"}
+  ]},
+  {id:"nd-763-7",nazev:"763-7",typ:"BUS",zastavky:[
+    {n:"Vendryně,školy",t:"15:06"},{n:"Vendryně,vápenka",t:"15:10"},
+    {n:"Vendryně,Záolší,konečná",t:"15:18"}
+  ]},
+  {id:"nd-766-21",nazev:"766-21",typ:"BUS",zastavky:[
+    {n:"Vendryně,Záolší,konečná",t:"15:21"},{n:"Vendryně,školy",t:"15:25"},
+    {n:"Vendryně,Moržol",t:"15:27"},{n:"Vendryně,Na Černovském",t:"15:28"},
+    {n:"Třinec,Lyžbice,škola",t:"15:31"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"15:32"},
+    {n:"Třinec,aut.st.",t:"15:39"}
+  ]},
+  {id:"nd-770-29",nazev:"770-29",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"15:40"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"15:43"},
+    {n:"Třinec,Lyžbice,škola",t:"15:44"},{n:"Vendryně,Na Černovském",t:"15:47"},
+    {n:"Vendryně,Moržol",t:"15:48"},{n:"Bystřice,Křivá",t:"15:55"},
+    {n:"Bystřice,u Raszky",t:"15:57"},{n:"Bystřice,Na Pasekách,Pod Lipami",t:"15:58"},
+    {n:"Bystřice,Na Paseky",t:"16:00"},{n:"Bystřice,žel.st.",t:"16:02"},
+    {n:"Bystřice,Paseky,konečná",t:"16:15"}
+  ]},
+  {id:"nd-770-26",nazev:"770-26",typ:"BUS",zastavky:[
+    {n:"Bystřice,Paseky,konečná",t:"16:50"},{n:"Bystřice,žel.st.",t:"17:00"}
+  ]},
+  {id:"nd-787-149",nazev:"787-149",typ:"BUS",zastavky:[
+    {n:"Bystřice,žel.st.",t:"17:49"},{n:"Bystřice,Na Paseky",t:"17:51"}
+  ]},
+  {id:"nd-787-142",nazev:"787-142",typ:"BUS",zastavky:[
+    {n:"Bystřice,Na Paseky",t:"17:59"},{n:"Bystřice,Na Pasekách,Pod Lipami",t:"18:00"},
+    {n:"Bystřice,u Raszky",t:"18:01"},{n:"Bystřice,Křivá",t:"18:02"},
+    {n:"Vendryně,Moržol",t:"18:07"},{n:"Vendryně,Na Černovském",t:"18:08"},
+    {n:"Třinec,Lyžbice,škola",t:"18:11"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"18:12"},
+    {n:"Třinec,aut.st.",t:"18:13"}
+  ]},
+  {id:"nd-787-151",nazev:"787-151",typ:"BUS",zastavky:[
+    {n:"Třinec,aut.st.",t:"18:40"},{n:"Třinec,Lyžbice,nám.T.G.Masaryka",t:"18:43"},
+    {n:"Třinec,Lyžbice,škola",t:"18:44"},{n:"Vendryně,Na Černovském",t:"18:47"},
+    {n:"Vendryně,Moržol",t:"18:48"},{n:"Bystřice,Křivá",t:"18:53"},
+    {n:"Bystřice,u Raszky",t:"18:54"},{n:"Bystřice,Na Pasekách,Pod Lipami",t:"18:55"},
+    {n:"Bystřice,Na Paseky",t:"18:56"}
+  ]},
+];
+
+// Nové GPS souřadnice pro zastávky z turnusu Neděle
+const STOP_COORDS_EXTRA = {
+  "Jablunkov,aut.st.":       {lat:49.5784644,lng:18.7678336},
+  "Vendryně,vápenka":        {lat:49.6753808,lng:18.7187272},
+  "Vendryně,Záolší,konečná": {lat:49.6253356,lng:18.7049886},
+  "Bystřice,Paseky,konečná": {lat:49.6265411,lng:18.7607881},
+  "Třinec,Konská,žel.st.":   {lat:49.7029458,lng:18.6413575},
+};
+Object.assign(STOP_COORDS, STOP_COORDS_EXTRA);
+
+const TURNUS_NEDELE = {
+  id:"turnus-nedele",
+  nazev:"Neděle",
+  spojIds: SPOJE_NEDELE.map(s=>s.id)
+};
+
+// ─── CONFIG ───────────────────────────────────────────────────────
+let C = {
+  gpsRadius:50, earlyLimit:30, lateLimit:90, preDep:2,
+  gpsOn:true, vibOn:true, soundOn:true, shareOn:true,
+  spoje:[], turnusy:[], alarmy:[], zastavky:[],
+  activeTurnus:null, activeSpoj:null,
+  driverName:'Řidič', fbUrl:'https://bushuard-default-rtdb.europe-west1.firebasedatabase.app', driverId: 'drv_'+Math.random().toString(36).slice(2,8),
+};
+let R = {
+  curStopIdx:0, gpsPos:null, gpsSpeed:0, gpsAcc:999,
+  watchId:null, alerts:{}, logs:[], preFired:{}, alarmFired:{},
+  editorTab:'spoje', editingSpoj:null, draftStops:[],
+  mapInited:false, myMarker:null, stopMarkers:[], colleagueMarkers:{}, eventMarkers:[],
+  map:null, fbPollInterval:null, colleagues:{},
+};
+
+// ─── UTIL ─────────────────────────────────────────────────────────
+const $=id=>document.getElementById(id);
+function pad(x){return String(x).padStart(2,'0');}
+function nowMin(){const n=new Date();return n.getHours()*60+n.getMinutes()+n.getSeconds()/60;}
+function nowStr(){const n=new Date();return pad(n.getHours())+':'+pad(n.getMinutes());}
+function parseT(s){if(!s)return 9999;const[h,m]=s.split(':').map(Number);return h*60+m;}
+function fmtDiff(sec){const a=Math.abs(sec),m=Math.floor(a/60),s=a%60;const sg=sec>0?'+':sec<0?'-':'';return m>0?sg+m+'m'+pad(s)+'s':sg+s+'s';}
+function haverDist(a,b,c,d){const R=6371000,dL=(c-a)*Math.PI/180,dG=(d-b)*Math.PI/180,x=Math.sin(dL/2)**2+Math.cos(a*Math.PI/180)*Math.cos(c*Math.PI/180)*Math.sin(dG/2)**2;return R*2*Math.atan2(Math.sqrt(x),Math.sqrt(1-x));}
+function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+function toast(msg,dur=2500){const el=$('toast');el.textContent=msg;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),dur);}
+function vibrate(p){if(C.vibOn&&navigator.vibrate)navigator.vibrate(p);}
+function getCoords(name){return STOP_COORDS[name]||null;}
+
+// ─── AUDIO ────────────────────────────────────────────────────────
+let audioCtx=null;
+function getAudio(){if(!audioCtx)audioCtx=new(window.AudioContext||window.webkitAudioContext)();return audioCtx;}
+function beep(f=880,d=.3,t='sine',v=.5){if(!C.soundOn)return;try{const c=getAudio(),o=c.createOscillator(),g=c.createGain();o.connect(g);g.connect(c.destination);o.type=t;o.frequency.value=f;g.gain.setValueAtTime(v,c.currentTime);g.gain.exponentialRampToValueAtTime(.001,c.currentTime+d);o.start();o.stop(c.currentTime+d);}catch(e){}}
+function beepWarn(){beep(440,.5,'sawtooth',.35);setTimeout(()=>beep(440,.5,'sawtooth',.35),600);}
+function beepAlert(){[880,660,440].forEach((f,i)=>setTimeout(()=>beep(f,.4,'square',.45),i*250));}
+function beepOk(){beep(1046,.2,'sine',.3);}
+function beepNotify(){beep(660,.2);setTimeout(()=>beep(880,.2),250);}
+
+// ─── PERSIST ──────────────────────────────────────────────────────
+function save(){try{localStorage.setItem('bg2_c',JSON.stringify(C));}catch(e){}}
+function saveLogs(){try{localStorage.setItem('bg2_logs',JSON.stringify(R.logs));}catch(e){}}
+function load(){
+  try{
+    const raw=localStorage.getItem('bg2_c');
+    if(raw)Object.assign(C,JSON.parse(raw));
+    const logs=localStorage.getItem('bg2_logs');
+    if(logs)R.logs=JSON.parse(logs);
+  }catch(e){}
+  // Ensure default data
+  if(!C.spoje.length){C.spoje=JSON.parse(JSON.stringify(SPOJE_DEFAULT));}
+  if(!C.turnusy.length){C.turnusy=[JSON.parse(JSON.stringify(TURNUS_DEFAULT))];C.activeTurnus='turnus-59-2';}
+  // Inject Neděle spoje a turnus pokud chybí
+  SPOJE_NEDELE.forEach(s=>{if(!C.spoje.find(x=>x.id===s.id))C.spoje.push(JSON.parse(JSON.stringify(s)));});
+  if(!C.turnusy.find(t=>t.id===TURNUS_NEDELE.id))C.turnusy.push(JSON.parse(JSON.stringify(TURNUS_NEDELE)));
+  if(!C.driverId)C.driverId='drv_'+Math.random().toString(36).slice(2,8);
+  // Sync UI sliders
+  ['radRange','earlyRange','lateRange','preRange'].forEach(id=>{if($(id))$(id).value=({radRange:C.gpsRadius,earlyRange:C.earlyLimit,lateRange:C.lateLimit,preRange:C.preDep})[id];});
+  ['radVal','earlyVal','lateVal','preVal'].forEach(id=>{if($(id))$(id).textContent=({radVal:C.gpsRadius,earlyVal:C.earlyLimit,lateVal:C.lateLimit,preVal:C.preDep})[id];});
+  if($('togGPS'))$('togGPS').classList.toggle('on',C.gpsOn);
+  if($('togVib'))$('togVib').classList.toggle('on',C.vibOn);
+  if($('togSound'))$('togSound').classList.toggle('on',C.soundOn);
+  if($('togShare'))$('togShare').classList.toggle('on',C.shareOn);
+  if($('driverName'))$('driverName').value=C.driverName||'';
+  if($('fbUrl'))$('fbUrl').value=C.fbUrl||'';
+}
+
+// ─── SCREEN NAV ───────────────────────────────────────────────────
+function showScreen(name){
+  ['Drive','Map','Editor','Log','Settings'].forEach(s=>{
+    $('screen'+s).classList.toggle('active',s===name);
+    const b=$('nav'+s);if(b)b.classList.toggle('active',s===name);
+  });
+  if(name==='Map'){
+    // Dynamicky nastav výšku mapy přesně mezi header+statusbar a spodní lištou
+    const hdr=document.querySelector('.hdr');
+    const sb=document.querySelector('.statusbar');
+    const bnav=document.querySelector('.bnav');
+    const top=(hdr?.offsetHeight||48)+(sb?.offsetHeight||34);
+    const bottom=bnav?.offsetHeight||60;
+    const ms=document.getElementById('screenMap');
+    ms.style.top=top+'px';
+    ms.style.height=(window.innerHeight-top-bottom)+'px';
+    initMap();refreshMapStops();refreshColleagues();
+    setTimeout(()=>R.map?.invalidateSize(),150);
+  }
+  if(name==='Editor')renderEditorTab(R.editorTab);
+  if(name==='Log')renderLog();
+}
+
+// ─── GPS ──────────────────────────────────────────────────────────
+function startGPS(){
+  if(!navigator.geolocation){setGPSUI('err','N/A');return;}
+  setGPSUI('searching','Hledám…');
+  R.watchId=navigator.geolocation.watchPosition(
+    pos=>{
+      R.gpsPos={lat:pos.coords.latitude,lng:pos.coords.longitude};
+      R.gpsSpeed=pos.coords.speed!=null?Math.round(pos.coords.speed*3.6):0;
+      R.gpsAcc=Math.round(pos.coords.accuracy);
+      setGPSUI('ok','GPS ✓');
+      updateGPSDisplay();
+      checkProximity();
+      updateMyMarker();
+      if(C.shareOn)pushMyPosition();
+    },
+    ()=>{setGPSUI('err','GPS ✗');},
+    {enableHighAccuracy:true,timeout:15000,maximumAge:2000}
+  );
+}
+function stopGPS(){if(R.watchId!=null){navigator.geolocation.clearWatch(R.watchId);R.watchId=null;}setGPSUI('','off');}
+function retryGPS(){stopGPS();if(C.gpsOn)startGPS();}
+function setGPSUI(cls,txt){$('gpsDot').className='gps-dot'+(cls?' '+cls:'');$('gpsLabel').textContent=txt;}
+
+function updateGPSDisplay(){
+  $('giSpd').textContent=R.gpsSpeed;
+  $('giAcc').textContent=R.gpsAcc+'m';
+  $('giAcc').className='giv'+(R.gpsAcc<20?' g':R.gpsAcc<50?' b':' y');
+  $('sKmh').textContent=R.gpsSpeed;
+  const spoj=activeSpoj();
+  if(spoj&&R.gpsPos){
+    const ni=R.curStopIdx+1;
+    if(ni<spoj.zastavky.length){
+      const c=getCoords(spoj.zastavky[ni].n);
+      if(c)$('giDist').textContent=haverDist(R.gpsPos.lat,R.gpsPos.lng,c.lat,c.lng)<1000?Math.round(haverDist(R.gpsPos.lat,R.gpsPos.lng,c.lat,c.lng))+'m':(haverDist(R.gpsPos.lat,R.gpsPos.lng,c.lat,c.lng)/1000).toFixed(1)+'km';
+    }
+  }
+}
+
+function checkProximity(){
+  const spoj=activeSpoj();
+  if(!spoj||!R.gpsPos)return;
+  const ni=R.curStopIdx+1;
+  if(ni>=spoj.zastavky.length)return;
+  const c=getCoords(spoj.zastavky[ni].n);
+  if(!c)return;
+  if(haverDist(R.gpsPos.lat,R.gpsPos.lng,c.lat,c.lng)<=C.gpsRadius){
+    R.curStopIdx=ni;
+    logEntry(spoj.zastavky[ni].n,spoj.zastavky[ni].t,'gps_arrive');
+    beepOk();vibrate([60,40,60]);
+    renderDrive();
+  }
+}
+
+// ─── MAP ──────────────────────────────────────────────────────────
+let mapTileLayer=null;
+const MAP_TILES=[
+  'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+  'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+];
+let mapTileIdx=0;
+
+function initMap(){
+  if(R.mapInited)return;
+  R.mapInited=true;
+  R.map=L.map('leafletMap',{zoomControl:false}).setView([49.67,18.72],13);
+  L.control.zoom({position:'bottomright'}).addTo(R.map);
+  mapTileLayer=L.tileLayer(MAP_TILES[0],{maxZoom:19,subdomains:'abcd',attribution:'© CartoDB © OpenStreetMap'}).addTo(R.map);
+  // Place all stop markers
+  Object.entries(STOP_COORDS).forEach(([name,c])=>{
+    const mk=L.circleMarker([c.lat,c.lng],{
+      radius:5,fillColor:'#3b82f6',color:'#1e40af',weight:1,fillOpacity:.7
+    }).addTo(R.map);
+    mk.bindPopup(`<b>🚏 ${name}</b>`);
+    R.stopMarkers.push(mk);
+  });
+}
+
+function toggleMapStyle(){
+  mapTileIdx=(mapTileIdx+1)%MAP_TILES.length;
+  mapTileLayer.setUrl(MAP_TILES[mapTileIdx]);
+  toast(mapTileIdx===1?'Tmavá mapa':'Světlá mapa');
+}
+
+function centerOnMe(){
+  if(R.gpsPos&&R.map)R.map.setView([R.gpsPos.lat,R.gpsPos.lng],16);
+  else toast('GPS nedostupná');
+}
+
+function showAllStops(){
+  if(!R.map)return;
+  const coords=Object.values(STOP_COORDS).map(c=>[c.lat,c.lng]);
+  if(coords.length)R.map.fitBounds(L.latLngBounds(coords));
+}
+
+function updateMyMarker(){
+  if(!R.map||!R.gpsPos)return;
+  const pos=[R.gpsPos.lat,R.gpsPos.lng];
+  if(!R.myMarker){
+    const icon=L.divIcon({html:'<div style="width:16px;height:16px;border-radius:50%;background:#f0a500;border:3px solid #fff;box-shadow:0 0 10px rgba(240,165,0,.8)"></div>',iconSize:[16,16],iconAnchor:[8,8],className:''});
+    R.myMarker=L.marker(pos,{icon,zIndexOffset:1000}).addTo(R.map);
+    R.myMarker.bindPopup(`<b>👤 ${C.driverName}</b><br>${nowStr()}`);
+  } else {
+    R.myMarker.setLatLng(pos);
+    R.myMarker.getPopup()?.setContent(`<b>👤 ${C.driverName}</b><br>${nowStr()}`);
+  }
+}
+
+function refreshMapStops(){
+  if(!R.map)return;
+  // Highlight current spoj stops
+  const spoj=activeSpoj();
+  R.stopMarkers.forEach(m=>m.setStyle({fillColor:'#3b82f6',radius:5,fillOpacity:.7}));
+  if(!spoj)return;
+  spoj.zastavky.forEach((z,i)=>{
+    const c=getCoords(z.n);
+    if(!c)return;
+    const color=i<R.curStopIdx?'#6b7f99':i===R.curStopIdx?'#f0a500':i===R.curStopIdx+1?'#22c55e':'#3b82f6';
+    const r=i===R.curStopIdx?9:i===R.curStopIdx+1?7:5;
+    // Find marker near these coords
+    R.stopMarkers.forEach(m=>{
+      const ll=m.getLatLng();
+      if(Math.abs(ll.lat-c.lat)<0.0001&&Math.abs(ll.lng-c.lng)<0.0001)
+        m.setStyle({fillColor:color,radius:r,fillOpacity:.9});
+    });
+  });
+}
+
+// ─── FIREBASE (simple REST polling) ───────────────────────────────
+// Uses Firebase REST API – no SDK needed
+let fbBase='';
+function reconnectFB(){
+  fbBase=C.fbUrl?C.fbUrl.replace(/\/$/,''):'';
+  if(!fbBase){setFBUI(false,'není');return;}
+  setFBUI(false,'test…');
+  fetch(fbBase+'/.json?shallow=true').then(r=>{
+    if(r.ok){setFBUI(true,'online');startFBPoll();}
+    else setFBUI(false,'chyba');
+  }).catch(()=>setFBUI(false,'offline'));
+}
+function setFBUI(ok,txt){
+  $('fbDot').className='fb-dot'+(ok?' ok':' err');
+  $('fbLabel').textContent=txt;
+}
+function fbUrl(path){return fbBase+path+'.json';}
+
+function pushMyPosition(){
+  if(!fbBase||!R.gpsPos)return;
+  const spoj=activeSpoj();
+  const data={
+    name:C.driverName,id:C.driverId,
+    lat:R.gpsPos.lat,lng:R.gpsPos.lng,
+    spd:R.gpsSpeed,ts:Date.now(),
+    spoj:spoj?.nazev||'',
+    stop:spoj?.zastavky[R.curStopIdx]?.n||'',
+  };
+  fetch(fbUrl('/drivers/'+C.driverId),{method:'PUT',body:JSON.stringify(data)}).catch(()=>{});
+}
+
+function pushEvent(type,lat,lng){
+  if(!fbBase)return;
+  const data={type,lat,lng,name:C.driverName,ts:Date.now(),spoj:activeSpoj()?.nazev||''};
+  fetch(fbUrl('/events/'+uid()),{method:'PUT',body:JSON.stringify(data)}).catch(()=>{});
+}
+
+function startFBPoll(){
+  if(R.fbPollInterval)clearInterval(R.fbPollInterval);
+  R.fbPollInterval=setInterval(pollFB,5000);
+  pollFB();
+}
+async function pollFB(){
+  if(!fbBase)return;
+  try{
+    const [dRes,eRes]=await Promise.all([fetch(fbUrl('/drivers')),fetch(fbUrl('/events'))]);
+    if(dRes.ok){const d=await dRes.json();if(d)processDrivers(d);}
+    if(eRes.ok){const e=await eRes.json();if(e)processEvents(e);}
+  }catch(e){}
+}
+
+function processDrivers(data){
+  R.colleagues={};
+  const now=Date.now();
+  Object.values(data).forEach(d=>{
+    if(d.id===C.driverId)return;
+    if(now-d.ts>120000)return; // ignore if older than 2min
+    R.colleagues[d.id]=d;
+    updateColleagueMarker(d);
+  });
+  renderColleagueBar();
+}
+
+function updateColleagueMarker(d){
+  if(!R.map)return;
+  const color='#22c55e';
+  if(R.colleagueMarkers[d.id]){
+    R.colleagueMarkers[d.id].setLatLng([d.lat,d.lng]);
+    R.colleagueMarkers[d.id].getPopup()?.setContent(colleaguePopup(d));
+  } else {
+    const icon=L.divIcon({html:`<div style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid #fff;box-shadow:0 0 8px ${color}"></div>`,iconSize:[14,14],iconAnchor:[7,7],className:''});
+    const mk=L.marker([d.lat,d.lng],{icon}).addTo(R.map);
+    mk.bindPopup(colleaguePopup(d));
+    R.colleagueMarkers[d.id]=mk;
+  }
+}
+
+function colleaguePopup(d){
+  const ago=Math.round((Date.now()-d.ts)/1000);
+  return `<b>👤 ${d.name}</b><br>Spoj: ${d.spoj}<br>Zast: ${d.stop}<br>${d.spd}km/h · ${ago}s zpět`;
+}
+
+function processEvents(data){
+  // Clear old event markers
+  R.eventMarkers.forEach(m=>{if(R.map)R.map.removeLayer(m);});
+  R.eventMarkers=[];
+  const now=Date.now();
+  const icons={nehoda:'🚨',prekaz:'🚧',revizor:'🎫',porucha:'🔧',volno:'✅'};
+  const colors={nehoda:'#ef4444',prekaz:'#eab308',revizor:'#a855f7',porucha:'#06b6d4',volno:'#22c55e'};
+  Object.values(data).forEach(ev=>{
+    if(now-ev.ts>1800000)return; // 30min
+    if(!R.map)return;
+    const icon=L.divIcon({
+      html:`<div style="font-size:20px;filter:drop-shadow(0 0 4px ${colors[ev.type]||'#fff'})">${icons[ev.type]||'📍'}</div>`,
+      iconSize:[24,24],iconAnchor:[12,12],className:''
+    });
+    const mk=L.marker([ev.lat,ev.lng],{icon}).addTo(R.map);
+    const ago=Math.round((now-ev.ts)/60000);
+    mk.bindPopup(`<b>${icons[ev.type]} ${ev.type.toUpperCase()}</b><br>Hlásí: ${ev.name}<br>Spoj: ${ev.spoj}<br>Před ${ago}min`);
+    R.eventMarkers.push(mk);
+  });
+}
+
+function renderColleagueBar(){
+  const el=$('colleagueBar');
+  if(!Object.keys(R.colleagues).length){
+    el.innerHTML='<div style="color:var(--text2);font-family:var(--mono);font-size:11px;padding:2px 4px;">Žádní kolegové online</div>';
+    return;
+  }
+  el.innerHTML=Object.values(R.colleagues).map(d=>{
+    const ago=Math.round((Date.now()-d.ts)/1000);
+    const status=ago<15?'ok':ago<60?'warn':'alert';
+    return `<div class="coll-chip"><div class="coll-dot ${status}"></div>${d.name} · ${d.spoj}</div>`;
+  }).join('');
+}
+
+function refreshColleagues(){if(fbBase)pollFB();}
+
+function reportEvent(type){
+  const lat=R.gpsPos?.lat||0,lng=R.gpsPos?.lng||0;
+  if(!lat){toast('GPS nedostupná – nelze nahlásit polohu');return;}
+  pushEvent(type,lat,lng);
+  logEntry(activeSpoj()?.zastavky[R.curStopIdx]?.n||'?',activeSpoj()?.zastavky[R.curStopIdx]?.t||'?',type);
+  const icons={nehoda:'🚨',prekaz:'🚧',revizor:'🎫',porucha:'🔧',volno:'✅'};
+  const msgs={nehoda:'Nehoda nahlášena kolegům!',prekaz:'Překážka nahlášena!',revizor:'Revizor nahlášen!',porucha:'Porucha nahlášena!',volno:'Volno nahlášeno!'};
+  toast(msgs[type]||'Nahlášeno');
+  beepNotify();vibrate([100,50,100]);
+  // Share via native if available
+  const spoj=activeSpoj();
+  if(navigator.share){
+    navigator.share({title:'BusGuard – '+type,text:`${icons[type]} ${type.toUpperCase()}\nŘidič: ${C.driverName}\nSpoj: ${spoj?.nazev||'?'}\nMísto: ${lat.toFixed(5)},${lng.toFixed(5)}\nČas: ${nowStr()}`}).catch(()=>{});
+  }
+  // Refresh map
+  setTimeout(()=>{if(R.mapInited)pollFB();},500);
+}
+
+// ─── DRIVE ────────────────────────────────────────────────────────
+function activeSpoj(){if(!C.activeSpoj)return null;return C.spoje.find(s=>s.id===C.activeSpoj)||null;}
+function activeTurnus(){if(!C.activeTurnus)return null;return C.turnusy.find(t=>t.id===C.activeTurnus)||null;}
+function turnusSpoje(){const t=activeTurnus();if(!t)return[];return t.spojIds.map(id=>C.spoje.find(s=>s.id===id)).filter(Boolean);}
+
+function selectSpoj(id){
+  C.activeSpoj=id;R.curStopIdx=0;R.alerts={};R.preFired={};
+  save();renderDrive();refreshMapStops();
+}
+
+function renderDrive(){
+  buildSpojChips();
+  const spoj=activeSpoj();
+  if(!spoj){$('curStopName').textContent='Vyberte spoj →';$('stopListDrive').innerHTML='';return;}
+  if(!R.gpsPos){
+    const nm=nowMin();let fi=0;
+    for(let i=0;i<spoj.zastavky.length;i++)if(parseT(spoj.zastavky[i].t)<=nm)fi=i;
+    R.curStopIdx=fi;
+  }
+  const cur=spoj.zastavky[Math.min(R.curStopIdx,spoj.zastavky.length-1)];
+  $('curStopName').textContent=cur.n;
+  $('curPlan').textContent=cur.t||'--:--';
+  const ni=R.curStopIdx+1;
+  if(ni<spoj.zastavky.length){$('nextStopName').textContent=spoj.zastavky[ni].n;$('nextStopTime').textContent=spoj.zastavky[ni].t||'--:--';}
+  else{$('nextStopName').textContent='Konec spoje';$('nextStopTime').textContent='';}
+  updateDiff();renderStopList();
+}
+
+function updateDiff(){
+  const spoj=activeSpoj();if(!spoj||!spoj.zastavky.length)return;
+  const cur=spoj.zastavky[Math.min(R.curStopIdx,spoj.zastavky.length-1)];
+  const ds=Math.round((nowMin()-parseT(cur.t))*60);
+  const txt=fmtDiff(ds);
+  $('diffBadge').textContent=txt;$('sDiff').textContent=txt;
+  const eS=-C.earlyLimit;
+  let bc='ok',sc='g';
+  if(ds<eS){bc='warn';sc='y';}else if(ds<0){bc='early';sc='b';}else if(ds<C.lateLimit){bc='ok';sc='g';}else{bc='bad';sc='r';}
+  $('diffBadge').className='diff-badge '+bc;$('sDiff').className='sv '+sc;
+}
+
+function renderStopList(){
+  const spoj=activeSpoj();if(!spoj)return;
+  const nm=nowMin(),el=$('stopListDrive');el.innerHTML='';
+  spoj.zastavky.forEach((z,i)=>{
+    const ds=Math.round((nm-parseT(z.t))*60);
+    let cls='srow ';
+    if(i<R.curStopIdx)cls+='done';
+    else if(i===R.curStopIdx)cls+='curr';
+    else if(i===R.curStopIdx+1)cls+='nxt';
+    else cls+='future';
+    let statHtml='';
+    if(i===R.curStopIdx){
+      const eS=-C.earlyLimit;let sc='g',t2='✓';
+      if(ds<eS){sc='y';t2=fmtDiff(ds);}else if(ds<0){sc='b';t2=fmtDiff(ds);}else if(ds>=C.lateLimit){sc='r';t2=fmtDiff(ds);}
+      const cols={g:'var(--green)',r:'var(--red)',y:'var(--yellow)',b:'var(--blue)'};
+      statHtml=`<span class="sstatus" style="color:${cols[sc]}">${t2}</span>`;
+    }
+    let distTxt='';
+    if(R.gpsPos&&i>R.curStopIdx){const c=getCoords(z.n);if(c){const d=haverDist(R.gpsPos.lat,R.gpsPos.lng,c.lat,c.lng);distTxt=d<1000?Math.round(d)+'m':(d/1000).toFixed(1)+'km';}}
+    const row=document.createElement('div');
+    row.className=cls;row.onclick=()=>{R.curStopIdx=i;R.alerts={};renderDrive();toast('Zastávka přepnuta');};
+    row.innerHTML=`<span class="snum">${i+1}</span><div class="sinfo"><div class="sname2">${z.n}</div><div class="smeta">${z.t}${distTxt?' · '+distTxt:''}</div></div><span class="stime2">${z.t}</span>${statHtml}`;
+    el.appendChild(row);
+  });
+}
+
+function buildSpojChips(){
+  const el=$('spojChips'),spoje=turnusSpoje();
+  if(!spoje.length){el.innerHTML='<div style="color:var(--text2);font-family:var(--mono);font-size:12px;padding:4px 8px;">Žádný turnus → Editor</div>';return;}
+  el.innerHTML='';
+  spoje.forEach(s=>{
+    const b=document.createElement('div');
+    b.className='chip'+(C.activeSpoj===s.id?' active':'');
+    b.textContent=s.nazev+' '+(s.zastavky[0]?.t||'');
+    b.onclick=()=>selectSpoj(s.id);
+    el.appendChild(b);
+  });
+}
+
+// ─── ALERTS ───────────────────────────────────────────────────────
+function checkAlerts(){
+  const spoj=activeSpoj();if(!spoj||!spoj.zastavky.length)return;
+  const cur=spoj.zastavky[Math.min(R.curStopIdx,spoj.zastavky.length-1)];
+  const ds=Math.round((nowMin()-parseT(cur.t))*60);
+  const key=C.activeSpoj+'_'+R.curStopIdx;
+  if(ds<-C.earlyLimit&&!R.alerts[key+'_E']){
+    R.alerts[key+'_E']=true;
+    showAlert('warn','⚡','Příliš velké předjetí!',`Zastávka: ${cur.n}\nPředjetí: ${fmtDiff(ds)}\nLimit: ${C.earlyLimit}s\n\nZáznam uložen.`);
+    logEntry(cur.n,cur.t,'predjeti',ds);beepWarn();vibrate([200,100,200,100,200]);
+  }
+  if(ds>C.lateLimit&&!R.alerts[key+'_L']){
+    R.alerts[key+'_L']=true;
+    showAlert('','🔴','Zpoždění!',`Zastávka: ${cur.n}\nZpoždění: ${fmtDiff(ds)}`);
+    logEntry(cur.n,cur.t,'zpozdeni',ds);beepAlert();vibrate([500,200,500]);
+  }
+}
+function checkPreDep(){
+  const spoj=activeSpoj();if(!spoj)return;
+  const nm=nowMin();
+  spoj.zastavky.forEach((z,i)=>{
+    if(i<=R.curStopIdx)return;
+    const key=C.activeSpoj+'_pre_'+i;
+    if(!R.preFired[key]&&parseT(z.t)-nm<=C.preDep&&parseT(z.t)-nm>0){
+      R.preFired[key]=true;toast(`⏰ Za ${C.preDep}min: ${z.n}`,4000);beep(880,.2);vibrate([100,50,100]);
+    }
+  });
+}
+function checkAlarms(){
+  const nm=nowMin();
+  C.alarmy.forEach(al=>{
+    if(!al.active)return;
+    if(!R.alarmFired[al.id]&&Math.abs(nm-parseT(al.time))<0.5){
+      R.alarmFired[al.id]=true;
+      showAlert('info','⏰','Budík!',`${al.label}\nČas: ${al.time}`);beepAlert();vibrate([500,200,500,200,500]);
+    }
+  });
+}
+
+// ─── LOG ──────────────────────────────────────────────────────────
+function logEntry(stop,planT,event,diffSec){
+  const spoj=activeSpoj();
+  R.logs.unshift({ts:new Date().toISOString(),stop,planT,realT:nowStr(),spoj:spoj?.nazev||'?',event:event||'manual',diffSec:diffSec!==undefined?diffSec:Math.round((nowMin()-parseT(planT))*60),lat:R.gpsPos?.lat||null,lng:R.gpsPos?.lng||null});
+  saveLogs();$('sLogs').textContent=R.logs.length;
+}
+function renderLog(){
+  const el=$('logList');
+  if(!R.logs.length){el.innerHTML='<div class="log-empty">📋 Žádné záznamy</div>';return;}
+  const icons={predjeti:'⚡',zpozdeni:'🔴',gps_arrive:'📍',manual:'✏️',nehoda:'🚨',prekaz:'🚧',revizor:'🎫',porucha:'🔧',volno:'✅'};
+  el.innerHTML=R.logs.map(e=>{
+    const ds=e.diffSec||0;
+    const dc=ds<-C.earlyLimit?'var(--yellow)':ds>C.lateLimit?'var(--red)':'var(--green)';
+    return `<div class="log-entry"><div class="le-header"><span class="le-stop">${icons[e.event]||'📝'} ${e.stop}</span><span class="le-diff" style="color:${dc}">${fmtDiff(ds)}</span></div><div class="le-meta">${e.realT} · ${e.planT} · ${e.spoj} · ${e.event}</div>${e.lat?`<div class="le-meta">📍 ${e.lat.toFixed(5)},${e.lng.toFixed(5)}</div>`:''}</div>`;
+  }).join('');
+}
+function clearLog(){if(!confirm('Smazat záznamy?'))return;R.logs=[];saveLogs();renderLog();toast('Smazáno');}
+function exportLog(){
+  const h='Čas,Zastávka,Spoj,Plán,Skuteč.,Diff(s),Událost,Lat,Lng\n';
+  const r=R.logs.map(e=>`${e.ts},${e.stop},${e.spoj},${e.planT},${e.realT},${e.diffSec},${e.event},${e.lat||''},${e.lng||''}`).join('\n');
+  dl('busguard_log_'+new Date().toISOString().slice(0,10)+'.csv',h+r);toast('CSV exportováno');
+}
+
+// ─── EDITOR ───────────────────────────────────────────────────────
+function edTab(tab){
+  R.editorTab=tab;
+  const order=['spoje','zastavky','turnus','alarmy','sdileni'];
+  document.querySelectorAll('#editorTabs .tab').forEach((t,i)=>t.classList.toggle('active',order[i]===tab));
+  renderEditorTab(tab);
+}
+function renderEditorTab(tab){
+  const el=$('editorContent');
+  if(tab==='spoje')el.innerHTML=renderSpoje();
+  else if(tab==='zastavky')el.innerHTML=renderZastavky();
+  else if(tab==='turnus')el.innerHTML=renderTurnus();
+  else if(tab==='alarmy')el.innerHTML=renderAlarmy();
+  else el.innerHTML=renderSdileni();
+}
+function renderSpoje(){
+  const items=C.spoje.map(s=>`<div class="list-item" style="cursor:default"><div class="li-icon">${s.typ==='TRAM'?'🚃':s.typ==='VLAK'?'🚂':'🚌'}</div><div class="li-main"><div class="li-title">${s.nazev}</div><div class="li-sub">${s.zastavky.length} zast. · ${s.zastavky[0]?.t||'?'}→${s.zastavky.slice(-1)[0]?.t||'?'}</div></div><div class="li-actions"><button class="li-act ed" onclick="editSpoj('${s.id}')">✏️</button><button class="li-act dl" onclick="deleteSpoj('${s.id}')">🗑️</button></div></div>`).join('');
+  return `<div style="padding:10px"><button class="btn btn-primary btn-full" onclick="openSpojEditor(null)" style="margin-bottom:10px">➕ Nový spoj</button>${items||'<div class="log-empty">Žádné spoje</div>'}</div>`;
+}
+function renderTurnus(){
+  const items=C.turnusy.map(t=>{
+    const sp=t.spojIds.map(id=>C.spoje.find(s=>s.id===id)).filter(Boolean);
+    const act=C.activeTurnus===t.id;
+    return `<div class="list-item" style="cursor:default;${act?'border-color:var(--accent)':''}"><div class="li-icon">${act?'▶️':'📋'}</div><div class="li-main"><div class="li-title">${t.nazev}${act?' <span style="color:var(--accent);font-size:11px">●AKTIVNÍ</span>':''}</div><div class="li-sub">${sp.length} spojů</div></div><div class="li-actions"><button class="li-act" style="color:var(--green);border-color:var(--green)" onclick="setActiveTurnus('${t.id}')">▶</button><button class="li-act ed" onclick="editTurnus('${t.id}')">✏️</button><button class="li-act dl" onclick="deleteTurnus('${t.id}')">🗑️</button></div></div>`;
+  }).join('');
+  return `<div style="padding:10px"><button class="btn btn-primary btn-full" onclick="openTurnusEditor(null)" style="margin-bottom:10px">➕ Nový turnus</button>${items||'<div class="log-empty">Žádný turnus</div>'}</div>`;
+}
+function renderAlarmy(){
+  const items=C.alarmy.map(al=>`<div style="display:flex;align-items:center;gap:8px;background:rgba(240,165,0,.08);border:1px solid rgba(240,165,0,.3);border-radius:var(--r2);padding:9px 12px;margin-bottom:8px;"><span style="font-size:20px">⏰</span><div style="flex:1"><div style="font-size:13px;font-weight:600">${al.label}</div><div style="font-size:11px;color:var(--accent);font-family:var(--mono)">${al.time}</div></div><button class="tog ${al.active?'on':''}" onclick="toggleAlarm('${al.id}')"></button><button style="background:none;border:none;color:var(--red);font-size:18px;cursor:pointer" onclick="deleteAlarm('${al.id}')">🗑️</button></div>`).join('');
+  return `<div style="padding:10px"><button class="btn btn-primary btn-full" onclick="newAlarm()" style="margin-bottom:10px">➕ Nový budík</button>${items||'<div class="log-empty">Žádné budíky</div>'}</div>`;
+}
+function renderSdileni(){
+  return `<div style="padding:10px">
+    <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:12px;margin-bottom:10px;">
+      <div style="font-family:var(--mono);font-size:12px;color:var(--text2);margin-bottom:10px;line-height:1.7">
+        <b style="color:var(--accent)">Sdílení polohy kolegům</b><br>
+        Potřebuješ <b>Firebase Realtime DB</b> (zdarma).<br>
+        1. Jdi na <b>console.firebase.google.com</b><br>
+        2. Nový projekt → Realtime Database → Vytvořit<br>
+        3. Zkopíruj URL (např. https://xxx.firebaseio.com)<br>
+        4. Vložit do Nastavení → Firebase URL → Připojit<br>
+        5. Všichni kolegové stejnou URL → vidí se navzájem
+      </div>
+      <button class="btn btn-secondary btn-full" onclick="showScreen('Settings');setTimeout(()=>$('fbUrl').focus(),300)">⚙️ Nastavit Firebase</button>
+    </div>
+    <div style="background:var(--card);border:1px solid var(--border);border-radius:var(--r);padding:12px;">
+      <div style="font-size:13px;font-weight:600;margin-bottom:8px">Export spojů pro kolegy</div>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="exportData()">📤 .busguard</button>
+        <button class="btn btn-secondary" onclick="$('importFile').click()">📥 Import</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+// ─── ZASTÁVKY ─────────────────────────────────────────────────────
+// Uživatelské zastávky jsou uloženy v C.zastavky[]
+// Vestavěné z STOP_COORDS jsou vždy dostupné jako základ
+
+function allZastavky(){
+  // Sloučí vestavěné + uživatelské, uživatelské mají přednost
+  const base=Object.entries(STOP_COORDS).map(([n,c])=>({n,lat:c.lat,lng:c.lng,builtin:true}));
+  const user=C.zastavky||[];
+  const userNames=new Set(user.map(z=>z.n));
+  return [...user,...base.filter(z=>!userNames.has(z.n))];
+}
+
+function renderZastavky(){
+  const all=allZastavky();
+  const user=C.zastavky||[];
+  const items=all.map(z=>`
+    <div class="list-item" style="cursor:default">
+      <div class="li-icon">${z.builtin?'🚏':'📍'}</div>
+      <div class="li-main">
+        <div class="li-title">${z.n}</div>
+        <div class="li-sub" style="font-family:var(--mono);font-size:10px">${z.lat.toFixed(6)}, ${z.lng.toFixed(6)}${z.builtin?' · vestavěná':''}</div>
+      </div>
+      <div class="li-actions">
+        ${!z.builtin?`<button class="li-act ed" onclick="editZastavka('${z.n.replace(/'/g,"\\'")}')">✏️</button><button class="li-act dl" onclick="deleteZastavka('${z.n.replace(/'/g,"\\'")}')">🗑️</button>`:'<span style="font-size:10px;color:var(--text2);font-family:var(--mono)">sys</span>'}
+      </div>
+    </div>`).join('');
+  return `<div style="padding:10px">
+    <button class="btn btn-primary btn-full" onclick="openZastavkaEditor(null)" style="margin-bottom:6px">➕ Nová zastávka</button>
+    <div style="font-family:var(--mono);font-size:11px;color:var(--text2);margin-bottom:8px;padding:6px 8px;background:var(--card);border-radius:6px">
+      💡 Zastávky se pak vybírají při tvorbě spoje – stačí kliknout a dopsat čas.
+    </div>
+    ${items}
+  </div>`;
+}
+
+function openZastavkaEditor(existing){
+  const isNew=!existing;
+  $('modalContent').innerHTML=`
+    <div class="modal-title">${isNew?'➕ Nová zastávka':'✏️ Upravit zastávku'}
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <label class="form-label">Název zastávky</label>
+    <input class="form-input" id="zName" placeholder="např. Třinec,náměstí" value="${existing?.n||''}">
+    <label class="form-label">GPS souřadnice</label>
+    <div style="display:flex;gap:8px;margin-bottom:10px">
+      <input class="form-input" id="zLat" placeholder="Lat (49.xxx)" style="margin:0;flex:1" value="${existing?.lat||''}">
+      <input class="form-input" id="zLng" placeholder="Lng (18.xxx)" style="margin:0;flex:1" value="${existing?.lng||''}">
+    </div>
+    <button class="btn btn-secondary btn-full" onclick="useMyLocationForStop()" style="margin-bottom:10px">
+      📍 Použít moji aktuální GPS polohu
+    </button>
+    <div class="btn-row">
+      <button class="btn btn-primary" onclick="saveZastavka(${isNew},'${existing?.n||''}')">💾 Uložit</button>
+      <button class="btn btn-secondary" onclick="closeModal()">Zrušit</button>
+    </div>`;
+  openModal();
+}
+
+function useMyLocationForStop(){
+  if(!R.gpsPos){toast('GPS nedostupná');return;}
+  $('zLat').value=R.gpsPos.lat.toFixed(6);
+  $('zLng').value=R.gpsPos.lng.toFixed(6);
+  toast('Poloha načtena ✓');
+}
+
+function saveZastavka(isNew, oldName){
+  const n=$('zName').value.trim();
+  const lat=parseFloat($('zLat').value);
+  const lng=parseFloat($('zLng').value);
+  if(!n){toast('Zadej název');return;}
+  if(isNaN(lat)||isNaN(lng)){toast('Zadej platné souřadnice');return;}
+  if(!C.zastavky)C.zastavky=[];
+  if(isNew){
+    if(C.zastavky.find(z=>z.n===n)||STOP_COORDS[n]){toast('Zastávka s tímto názvem již existuje');return;}
+    C.zastavky.push({n,lat,lng});
+  } else {
+    const idx=C.zastavky.findIndex(z=>z.n===oldName);
+    if(idx>=0)C.zastavky[idx]={n,lat,lng};
+    else C.zastavky.push({n,lat,lng});
+  }
+  save();closeModal();renderEditorTab('zastavky');toast(isNew?'Zastávka přidána':'Uloženo');
+}
+
+function editZastavka(name){
+  const z=(C.zastavky||[]).find(x=>x.n===name);
+  if(z)openZastavkaEditor(z);
+}
+
+function deleteZastavka(name){
+  if(!confirm('Smazat zastávku?'))return;
+  C.zastavky=(C.zastavky||[]).filter(z=>z.n!==name);
+  save();renderEditorTab('zastavky');toast('Smazáno');
+}
+
+// ─── SPOJ EDITOR (s výběrem ze zastávek) ─────────────────────────
+function editSpoj(id){openSpojEditor(C.spoje.find(s=>s.id===id));}
+function deleteSpoj(id){if(!confirm('Smazat?'))return;C.spoje=C.spoje.filter(s=>s.id!==id);C.turnusy.forEach(t=>{t.spojIds=t.spojIds.filter(x=>x!==id);});save();renderEditorTab('spoje');toast('Smazáno');}
+function openSpojEditor(spoj){
+  R.editingSpoj=spoj?JSON.parse(JSON.stringify(spoj)):null;
+  R.draftStops=spoj?JSON.parse(JSON.stringify(spoj.zastavky)):[{n:'',t:''}];
+  const isNew=!spoj;
+  $('modalContent').innerHTML=`<div class="modal-title">${isNew?'➕ Nový spoj':'✏️ Upravit spoj'}<button class="modal-close" onclick="closeModal()">✕</button></div>
+    <label class="form-label">Název spoje</label><input class="form-input" id="sNazev" placeholder="např. 861787-128" value="${spoj?.nazev||''}">
+    <label class="form-label">Typ</label>
+    <select class="form-select" id="sTyp"><option value="BUS"${(!spoj||spoj.typ==='BUS')?' selected':''}>🚌 BUS</option><option value="TRAM"${spoj?.typ==='TRAM'?' selected':''}>🚃 TRAM</option><option value="VLAK"${spoj?.typ==='VLAK'?' selected':''}>🚂 VLAK</option></select>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;"><label class="form-label" style="margin:0">Zastávky</label><button class="btn btn-secondary" style="padding:4px 10px;font-size:12px" onclick="addStopRow()">+ Přidat</button></div>
+    <div id="stopRows"></div>
+    <div class="btn-row" style="margin-top:10px"><button class="btn btn-primary" onclick="saveSpoj(${isNew})">💾 Uložit</button><button class="btn btn-secondary" onclick="closeModal()">Zrušit</button></div>`;
+  renderStopRows();openModal();
+}
+function renderStopRows(){
+  const el=$('stopRows');if(!el)return;
+  const all=allZastavky();
+  const opts=all.map(z=>`<option value="${z.n}">${z.n}</option>`).join('');
+  el.innerHTML=R.draftStops.map((z,i)=>`
+    <div class="stop-editor-row">
+      <span class="sn">${i+1}</span>
+      <select class="se-name" onchange="R.draftStops[${i}].n=this.value" style="flex:1;background:var(--card2);border:1px solid var(--border);color:var(--text);border-radius:5px;padding:5px 7px;font-family:var(--mono);font-size:12px;outline:none;">
+        <option value="">-- Vyber zastávku --</option>
+        ${all.map(s=>`<option value="${s.n}"${z.n===s.n?' selected':''}>${s.n}</option>`).join('')}
+      </select>
+      <input class="se-time" type="time" value="${z.t||''}" onchange="R.draftStops[${i}].t=this.value">
+      <button class="se-del" onclick="removeStopRow(${i})">✕</button>
+    </div>`).join('');
+}
+function addStopRow(){R.draftStops.push({n:'',t:R.draftStops.slice(-1)[0]?.t||''});renderStopRows();}
+function removeStopRow(i){if(R.draftStops.length<=1)return;R.draftStops.splice(i,1);renderStopRows();}
+function saveSpoj(isNew){
+  const nazev=$('sNazev').value.trim(),typ=$('sTyp').value;
+  if(!nazev){toast('Zadej název');return;}
+  const zastavky=R.draftStops.filter(z=>z.n).map(z=>({n:z.n,t:z.t||'',lat:getCoords(z.n)?.lat||null,lng:getCoords(z.n)?.lng||null}));
+  if(!zastavky.length){toast('Přidej zastávku');return;}
+  if(isNew)C.spoje.push({id:uid(),nazev,typ,zastavky});
+  else{const idx=C.spoje.findIndex(s=>s.id===R.editingSpoj.id);if(idx>=0)C.spoje[idx]={...C.spoje[idx],nazev,typ,zastavky};}
+  save();closeModal();renderEditorTab('spoje');toast(isNew?'Spoj přidán':'Uloženo');
+}
+
+// ─── TURNUS EDITOR ────────────────────────────────────────────────
+function openTurnusEditor(turnus){
+  const isNew=!turnus;window._td={ids:turnus?[...turnus.spojIds]:[]};
+  $('modalContent').innerHTML=`<div class="modal-title">${isNew?'➕ Nový turnus':'✏️ Turnus'}<button class="modal-close" onclick="closeModal()">✕</button></div>
+    <label class="form-label">Název turnusu</label><input class="form-input" id="tNazev" placeholder="např. Turnus 59.2" value="${turnus?.nazev||''}">
+    <label class="form-label">Přidat spoj</label>
+    <select class="form-select" id="tPick"><option value="">-- Vyber spoj --</option>${C.spoje.map(s=>`<option value="${s.id}">${s.nazev} (${s.zastavky[0]?.t||'?'}→${s.zastavky.slice(-1)[0]?.t||'?'})</option>`).join('')}</select>
+    <button class="btn btn-secondary btn-full" onclick="addToTurnus()" style="margin-bottom:10px">+ Přidat</button>
+    <div id="tSlots">${renderTSlots(window._td.ids)}</div>
+    <div class="btn-row" style="margin-top:10px"><button class="btn btn-primary" onclick="saveTurnus(${isNew},'${turnus?.id||''}')">💾 Uložit</button><button class="btn btn-secondary" onclick="closeModal()">Zrušit</button></div>`;
+  openModal();
+}
+function renderTSlots(ids){return ids.map((id,i)=>{const s=C.spoje.find(x=>x.id===id);if(!s)return'';return`<div class="turnus-slot"><span class="ts-num">${i+1}</span><div class="ts-info"><div class="ts-name">${s.nazev}</div><div class="ts-time">${s.zastavky[0]?.t||'?'}→${s.zastavky.slice(-1)[0]?.t||'?'}</div></div><button class="ts-rm" onclick="rmFromTurnus(${i})">✕</button></div>`;}).join('');}
+function addToTurnus(){const id=$('tPick').value;if(!id)return;window._td.ids.push(id);$('tSlots').innerHTML=renderTSlots(window._td.ids);}
+function rmFromTurnus(i){window._td.ids.splice(i,1);$('tSlots').innerHTML=renderTSlots(window._td.ids);}
+function saveTurnus(isNew,existId){
+  const nazev=$('tNazev').value.trim();if(!nazev){toast('Zadej název');return;}
+  const spojIds=window._td?.ids||[];if(!spojIds.length){toast('Přidej spoj');return;}
+  if(isNew)C.turnusy.push({id:uid(),nazev,spojIds});
+  else{const idx=C.turnusy.findIndex(t=>t.id===existId);if(idx>=0)C.turnusy[idx]={...C.turnusy[idx],nazev,spojIds};}
+  save();closeModal();renderEditorTab('turnus');toast('Turnus uložen');
+}
+function editTurnus(id){openTurnusEditor(C.turnusy.find(t=>t.id===id));}
+function deleteTurnus(id){if(!confirm('Smazat?'))return;C.turnusy=C.turnusy.filter(t=>t.id!==id);if(C.activeTurnus===id)C.activeTurnus=null;save();renderEditorTab('turnus');toast('Smazáno');}
+function setActiveTurnus(id){C.activeTurnus=id;const t=C.turnusy.find(x=>x.id===id);if(t?.spojIds.length)selectSpoj(t.spojIds[0]);save();renderEditorTab('turnus');showScreen('Drive');toast('Turnus aktivován ▶');}
+
+// ─── ALARMY ───────────────────────────────────────────────────────
+function newAlarm(){
+  $('modalContent').innerHTML=`<div class="modal-title">⏰ Nový budík<button class="modal-close" onclick="closeModal()">✕</button></div>
+    <label class="form-label">Popis</label><input class="form-input" id="alLabel" placeholder="Výjezd, navaznost...">
+    <label class="form-label">Čas</label><input class="form-input" type="time" id="alTime">
+    <button class="btn btn-primary btn-full" onclick="saveAlarm()">💾 Uložit</button>`;
+  openModal();
+}
+function saveAlarm(){const l=$('alLabel').value.trim(),t=$('alTime').value;if(!l||!t){toast('Vyplň vše');return;}C.alarmy.push({id:uid(),label:l,time:t,active:true});save();closeModal();renderEditorTab('alarmy');toast('Budík nastaven');}
+function toggleAlarm(id){const a=C.alarmy.find(x=>x.id===id);if(a){a.active=!a.active;save();renderEditorTab('alarmy');}}
+function deleteAlarm(id){C.alarmy=C.alarmy.filter(a=>a.id!==id);save();renderEditorTab('alarmy');}
+
+// ─── MODALS / ALERTS ──────────────────────────────────────────────
+function openModal(){$('modalOverlay').classList.add('show');}
+function closeModal(){$('modalOverlay').classList.remove('show');}
+function showAlert(type,icon,title,msg){$('alertIcon').textContent=icon;$('alertTitle').textContent=title;$('alertMsg').textContent=msg;$('alertBox').className='alert-box'+(type==='warn'?' warn':type==='info'?' info':'');$('alertOverlay').classList.add('show');}
+function closeAlert(){$('alertOverlay').classList.remove('show');}
+
+// ─── SETTINGS ─────────────────────────────────────────────────────
+function toggleGPS(){C.gpsOn=!C.gpsOn;$('togGPS').classList.toggle('on',C.gpsOn);if(C.gpsOn)startGPS();else stopGPS();save();}
+function toggleVib(){C.vibOn=!C.vibOn;$('togVib').classList.toggle('on',C.vibOn);save();}
+function toggleSound(){C.soundOn=!C.soundOn;$('togSound').classList.toggle('on',C.soundOn);if(C.soundOn){getAudio();beepOk();}save();}
+function toggleShare(){C.shareOn=!C.shareOn;$('togShare').classList.toggle('on',C.shareOn);save();}
+
+// ─── EXPORT / IMPORT ──────────────────────────────────────────────
+function exportData(){dl('busguard_'+new Date().toISOString().slice(0,10)+'.busguard',JSON.stringify({v:2,spoje:C.spoje,turnusy:C.turnusy,alarmy:C.alarmy,ts:new Date().toISOString()},null,2));toast('Export OK');}
+function importData(e){
+  const file=e.target.files[0];if(!file)return;
+  const r=new FileReader();
+  r.onload=ev=>{try{const d=JSON.parse(ev.target.result);let n=0;
+    (d.spoje||[]).forEach(s=>{if(!C.spoje.find(x=>x.id===s.id)){C.spoje.push(s);n++;}});
+    (d.turnusy||[]).forEach(t=>{if(!C.turnusy.find(x=>x.id===t.id)){C.turnusy.push(t);n++;}});
+    (d.alarmy||[]).forEach(a=>{if(!C.alarmy.find(x=>x.id===a.id)){C.alarmy.push(a);n++;}});
+    save();renderEditorTab(R.editorTab);toast(`Import OK · ${n} nových`);
+  }catch(err){toast('Chyba importu');}};
+  r.readAsText(file);e.target.value='';
+}
+function dl(filename,content){const a=document.createElement('a');a.href='data:text/plain;charset=utf-8,'+encodeURIComponent(content);a.download=filename;a.click();}
+
+// ─── FAB ──────────────────────────────────────────────────────────
+function fabAction(){
+  // Quick report panel
+  $('modalContent').innerHTML=`<div class="modal-title">📍 Nahlásit situaci<button class="modal-close" onclick="closeModal()">✕</button></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+      <button class="btn" style="background:rgba(239,68,68,.15);border:1px solid var(--red);color:var(--red);font-size:16px;padding:14px" onclick="reportEvent('nehoda');closeModal()">🚨 Nehoda</button>
+      <button class="btn" style="background:rgba(234,179,8,.15);border:1px solid var(--yellow);color:var(--yellow);font-size:16px;padding:14px" onclick="reportEvent('prekaz');closeModal()">🚧 Překážka</button>
+      <button class="btn" style="background:rgba(168,85,247,.15);border:1px solid var(--purple);color:var(--purple);font-size:16px;padding:14px" onclick="reportEvent('revizor');closeModal()">🎫 Revizor</button>
+      <button class="btn" style="background:rgba(6,182,212,.15);border:1px solid var(--cyan);color:var(--cyan);font-size:16px;padding:14px" onclick="reportEvent('porucha');closeModal()">🔧 Porucha</button>
+      <button class="btn" style="background:rgba(34,197,94,.15);border:1px solid var(--green);color:var(--green);font-size:16px;padding:14px" onclick="reportEvent('volno');closeModal()">✅ Volno</button>
+      <button class="btn btn-secondary" style="font-size:16px;padding:14px" onclick="manualLogDlg()">📝 Poznámka</button>
+    </div>
+    <button class="btn btn-secondary btn-full" onclick="closeModal()">Zrušit</button>`;
+  openModal();
+}
+function manualLogDlg(){
+  closeModal();
+  const spoj=activeSpoj(),cur=spoj?.zastavky[R.curStopIdx];
+  logEntry(cur?.n||'?',cur?.t||'?','manual');toast('Ruční záznam uložen ✓');beepOk();
+}
+
+// ─── CLOCK ────────────────────────────────────────────────────────
+function startClock(){
+  tick();setInterval(tick,1000);
+  setInterval(()=>{if(C.shareOn&&R.gpsPos)pushMyPosition();},10000);
+}
+function tick(){
+  $('sCas').textContent=pad(new Date().getHours())+':'+pad(new Date().getMinutes());
+  $('curReal').textContent=nowStr();
+  updateDiff();checkAlerts();checkAlarms();checkPreDep();
+  $('sLogs').textContent=R.logs.length;
+}
+
+// ─── INIT ─────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded',()=>{
+  load();
+  // Auto-select first spoj of active turnus
+  if(C.activeTurnus){
+    const t=C.turnusy.find(x=>x.id===C.activeTurnus);
+    if(t?.spojIds.length&&!C.activeSpoj)selectSpoj(t.spojIds[0]);
+  }
+  startClock();
+  if(C.gpsOn)startGPS();
+  buildSpojChips();renderDrive();
+  if(C.fbUrl)reconnectFB();
+  document.body.addEventListener('touchstart',()=>{try{getAudio();}catch(e){}},{once:true});
+});
+</script>
+</body>
+</html>
